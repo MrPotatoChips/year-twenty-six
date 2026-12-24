@@ -1,147 +1,1023 @@
 /* Walking, opening pictures, and the visitor's own photos. */
 {
-const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, wait = ms => new Promise(r => setTimeout(r, ms));
-const END = L * 12 - 6, view = $('view');
-let world; try { world = createWorld(view); } catch (e) { $('start').textContent = 'Open the pictures'; document.body.style.background = '#2b4a7c'; }
-const { camera, frames } = world || { frames: [] };
+  const element = (id) => document.getElementById(id),
+    reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches,
+    wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+  const ROAD_END = MONTH_LENGTH * 12 - 6,
+    canvas = element('view');
+  let world;
+  try {
+    world = createWorld(canvas);
+  } catch {
+    element('start').textContent = 'Open the pictures';
+    document.body.style.background = '#2b4a7c';
+  }
+  const { camera, frames } = world || {
+    frames: [],
+  };
 
-/* ---------- pictures: own photos first, samples otherwise ---------- */
-const own = {}; const slot = (m, i) => m + '-' + i; let db = null; let names = {}; try { names = JSON.parse(localStorage.getItem('walk-names') || '{}'); } catch {}
-const nameOf = (m, i) => names[slot(m, i)] || MEMORIES[m][i].title;
-const openDb = () => new Promise(r => { try { const q = indexedDB.open('year-walk', 1); q.onupgradeneeded = () => q.result.createObjectStore('photos', { keyPath: 'id' }); q.onsuccess = () => r(q.result); q.onerror = q.onblocked = () => r(null); setTimeout(() => r(null), 2500); } catch { r(null); } });
-const store = f => new Promise(r => { if (!db) return r(false); try { const t = db.transaction('photos', 'readwrite'); f(t.objectStore('photos')); t.oncomplete = () => r(true); t.onerror = t.onabort = () => r(false); } catch { r(false); } });
-const remember = p => { p.url = URL.createObjectURL(p.blob); (own[slot(p.m, p.i)] ||= []).push(p); own[slot(p.m, p.i)].sort((a, b) => a.t - b.t); };
-const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-const samples = (m, i) => MEMORIES[m][i].art.map((art, k) => ({ art, seed: m * 100 + i * 10 + k + 1 }));
-const pictures = (m, i) => { const o = own[slot(m, i)]; if (o?.length) return o.map(p => ({ src: p.url, p })); const list = [].concat(MEMORIES[m][i].images || []).filter(Boolean); return list.length ? list.map(src => ({ src })) : samples(m, i); };
-async function picture(q, m, w = 1200) { const c = document.createElement('canvas'); c.width = w; c.height = w / 1.5; if (q.art) return paint(c, q.art, m, q.seed); const im = await loadImg(q.src), s = Math.max(c.width / im.width, c.height / im.height), g = c.getContext('2d'); g.drawImage(im, (c.width - im.width * s) / 2, (c.height - im.height * s) / 2, im.width * s, im.height * s); return c; }
+  /* ---------- pictures: own photos first, samples otherwise ---------- */
+  const ownPhotos = {};
+  const slotKey = (month, index) => month + '-' + index;
+  let database = null;
+  let customTitles = {};
+  try {
+    customTitles = JSON.parse(localStorage.getItem('walk-names') || '{}');
+  } catch {}
+  const titleOf = (month, index) => customTitles[slotKey(month, index)] || MEMORIES[month][index].title;
+  const openDatabase = () =>
+    new Promise((resolve) => {
+      try {
+        const request = indexedDB.open('year-walk', 1);
+        request.onupgradeneeded = () =>
+          request.result.createObjectStore('photos', {
+            keyPath: 'id',
+          });
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = request.onblocked = () => resolve(null);
+        setTimeout(() => resolve(null), 2500);
+      } catch {
+        resolve(null);
+      }
+    });
+  const changeStoredPhotos = (change) =>
+    new Promise((resolve) => {
+      if (!database) return resolve(false);
+      try {
+        const transaction = database.transaction('photos', 'readwrite');
+        change(transaction.objectStore('photos'));
+        transaction.oncomplete = () => resolve(true);
+        transaction.onerror = transaction.onabort = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  // a photo keeps its month, index and time as m, i and t: photos already saved in visitors' browsers use those names
+  const rememberPhoto = (photo) => {
+    photo.url = URL.createObjectURL(photo.blob);
+    (ownPhotos[slotKey(photo.m, photo.i)] ||= []).push(photo);
+    ownPhotos[slotKey(photo.m, photo.i)].sort((a, b) => a.t - b.t);
+  };
+  const loadImage = (source) =>
+    new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = source;
+    });
+  const samplePictures = (month, index) =>
+    MEMORIES[month][index].art.map((art, number) => ({
+      art,
+      seed: month * 100 + index * 10 + number + 1,
+    }));
+  const picturesFor = (month, index) => {
+    const photos = ownPhotos[slotKey(month, index)];
+    if (photos?.length)
+      return photos.map((photo) => ({
+        src: photo.url,
+        photo,
+      }));
+    const images = [].concat(MEMORIES[month][index].images || []).filter(Boolean);
+    return images.length
+      ? images.map((src) => ({
+          src,
+        }))
+      : samplePictures(month, index);
+  };
+  async function drawPicture(source, month, width = 1200) {
+    const surface = document.createElement('canvas');
+    surface.width = width;
+    surface.height = width / 1.5;
+    if (source.art) return paintPicture(surface, source.art, month, source.seed);
+    const image = await loadImage(source.src),
+      scale = Math.max(surface.width / image.width, surface.height / image.height),
+      ctx = surface.getContext('2d');
+    ctx.drawImage(
+      image,
+      (surface.width - image.width * scale) / 2,
+      (surface.height - image.height * scale) / 2,
+      image.width * scale,
+      image.height * scale,
+    );
+    return surface;
+  }
 
-/* the prints on the frames: white border, handwriting-sized title */
-async function print(f) {
-  f.tex = 'busy'; const list = pictures(f.m, f.i), c = document.createElement('canvas'); c.width = 860; c.height = 720; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 860, 720);
-  let pic; try { pic = await picture(list[0], f.m, 804); pic.getContext('2d').getImageData(0, 0, 1, 1); } catch { pic = await picture(samples(f.m, f.i)[0], f.m, 804); } g.drawImage(pic, 28, 28, 804, 562);
-  g.fillStyle = '#14130f'; let s = 46; do g.font = `800 ${s -= 1}px Overpass, "Segoe UI", sans-serif`; while (g.measureText(nameOf(f.m, f.i)).width > 640); g.fillText(nameOf(f.m, f.i), 30, 664); g.font = '600 26px Overpass, "Segoe UI", sans-serif'; g.textAlign = 'right'; g.globalAlpha = .65; g.fillText(list.length + (list.length === 1 ? ' picture' : ' pictures'), 830, 662);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const mt = f.prints[0].material; mt.map?.dispose(); mt.map = t; mt.needsUpdate = true; f.tex = t;
-}
-const refresh = (m, i) => { const f = frames.find(f => f.m === m && f.i === i); if (f?.tex) print(f); };
+  /* the prints on the frames: white border, handwriting-sized title */
+  async function printOnFrame(pictureFrame) {
+    pictureFrame.texture = 'busy';
+    const pictures = picturesFor(pictureFrame.month, pictureFrame.index),
+      surface = document.createElement('canvas');
+    surface.width = 860;
+    surface.height = 720;
+    const ctx = surface.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 860, 720);
+    let image;
+    try {
+      image = await drawPicture(pictures[0], pictureFrame.month, 804);
+      image.getContext('2d').getImageData(0, 0, 1, 1);
+    } catch {
+      image = await drawPicture(samplePictures(pictureFrame.month, pictureFrame.index)[0], pictureFrame.month, 804);
+    }
+    ctx.drawImage(image, 28, 28, 804, 562);
+    ctx.fillStyle = '#14130f';
+    let fontSize = 46;
+    do ctx.font = `800 ${(fontSize -= 1)}px Overpass, "Segoe UI", sans-serif`;
+    while (ctx.measureText(titleOf(pictureFrame.month, pictureFrame.index)).width > 640);
+    ctx.fillText(titleOf(pictureFrame.month, pictureFrame.index), 30, 664);
+    ctx.font = '600 26px Overpass, "Segoe UI", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.globalAlpha = 0.65;
+    ctx.fillText(pictures.length + (pictures.length === 1 ? ' picture' : ' pictures'), 830, 662);
+    const texture = new THREE.CanvasTexture(surface);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    const material = pictureFrame.prints[0].material;
+    material.map?.dispose();
+    material.map = texture;
+    material.needsUpdate = true;
+    pictureFrame.texture = texture;
+  }
+  const refreshFrame = (month, index) => {
+    const pictureFrame = frames.find((pictureFrame) => pictureFrame.month === month && pictureFrame.index === index);
+    if (pictureFrame?.texture) printOnFrame(pictureFrame);
+  };
 
-/* ---------- walking ---------- */
-let s = 0, v = 0, wheel = 0, yaw = 0, pitch = 0, ty = 0, tp = 0, mx = 0, my = 0, wide = 1, state = 'intro', fly = 0, flyTo = null, held = false, month = -1, bob = 0, nearF = null, hot = null, finished = false; const keys = new Set();
-const tween = (ms, f, ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2) => new Promise(r => { if (calm) { f(1); return r(); } const a = performance.now(), go = n => { const t = Math.min(1, Math.max(0, (n - a) / ms)); f(ease(t)); t < 1 ? requestAnimationFrame(go) : r(); }; requestAnimationFrame(go); });
-const go = s0 => { s = clamp(s0, 0, END); v = wheel = 0; yaw = pitch = ty = tp = 0; };
-$('road').innerHTML = MONTHS.map((m, i) => `<button data-m="${i}" aria-label="${m}">${m.slice(0, 3)}<b>${m[0]}</b></button>`).join('') + '<i id="me"></i>';
-let jumping = false;
-async function travel(to) { // through the light at the end of the road
-  if (jumping) return; jumping = true; const li = $('light'); await li.animate([{ opacity: 0, clipPath: 'circle(0% at 50% 44%)' }, { opacity: 1, clipPath: 'circle(120% at 50% 44%)' }], { duration: calm ? 1 : 620, easing: 'cubic-bezier(.6,0,.8,.4)', fill: 'forwards' }).finished;
-  go(to); finished = false; await wait(180); li.animate([{ opacity: 1, clipPath: 'circle(120% at 50% 44%)' }, { opacity: 0, clipPath: 'circle(120% at 50% 44%)' }], { duration: calm ? 1 : 1100, easing: 'ease-out', fill: 'forwards' }); jumping = false;
-}
-$('road').onclick = e => { const b = e.target.closest('button'); if (b) travel(b.dataset.m * L + 1); };
-const WALK = ['w', 'W', 'ArrowUp'], BACK = ['s', 'S', 'ArrowDown'];
-addEventListener('keydown', e => { if (state === 'album') { if (e.key === 'Escape') closeAlbum(); else if (e.target !== $('title') && /Arrow(Left|Right)/.test(e.key)) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); } else trap(e, $('album')); return; } if ($('year').classList.contains('open')) { if (e.key === 'Escape') hideYear(); else trap(e, $('year')); return; } if (state !== 'walk') return; keys.add(e.key); if (/^(Arrow|w|s)/.test(e.key)) e.preventDefault(); if (e.key === 'e' && nearF) openAlbum(nearF); });
-addEventListener('keyup', e => keys.delete(e.key)); addEventListener('blur', () => { keys.clear(); held = false; });
-const trap = (e, box) => { if (e.key !== 'Tab') return; const l = [...box.querySelectorAll('button,input,[tabindex="0"]')].filter(x => x.offsetParent); const a = l[0], b = l.at(-1); if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b.focus(); } else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a.focus(); } };
-view.addEventListener('wheel', e => { e.preventDefault(); if (state === 'walk') wheel = clamp(wheel - e.deltaY * (e.deltaMode ? 30 : 1) * -.035, -26, 26); }, { passive: false });
-const wk = $('walk'); wk.onpointerdown = e => { wk.setPointerCapture(e.pointerId); held = true; }; wk.onpointerup = wk.onpointercancel = wk.onlostpointercapture = () => held = false; wk.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') held = true; }; wk.onkeyup = () => held = false; wk.oncontextmenu = e => e.preventDefault();
-let drag = null; const ray = world && new THREE.Raycaster(), ndc = world && new THREE.Vector2();
-const pick = e => { ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(ndc, camera); ray.far = 48; const h = ray.intersectObjects(frames.filter(f => Math.abs(f.z + s) < 60 && f.show > .4).map(f => f.prints[0]))[0]; return h ? h.object.userData.f : null; };
-view.onpointerdown = e => { if (state !== 'walk') return; view.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, d: 0 }; view.classList.add('grab'); };
-view.onpointermove = e => { mx = e.clientX / innerWidth * 2 - 1; my = e.clientY / innerHeight * 2 - 1; if (!drag) { hot = state === 'walk' ? pick(e) : null; view.classList.toggle('hit', !!hot); return; } const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly; drag.lx = e.clientX; drag.ly = e.clientY; drag.d += Math.abs(dx) + Math.abs(dy); ty = clamp(ty + dx * .0034, -2.4, 2.4); if (e.pointerType === 'touch') wheel = clamp(wheel - dy * .09, -20, 20); else tp = clamp(tp + dy * .0026, -.5, .7); };
-view.onpointerup = view.onpointercancel = e => { view.classList.remove('grab'); if (drag && drag.d < 7 && e.type === 'pointerup') { const f = pick(e); if (f) openAlbum(f); } drag = null; }; view.onpointerleave = () => hot = null;
+  /* ---------- walking ---------- */
+  let walked = 0,
+    speed = 0,
+    scrollSpeed = 0,
+    yaw = 0,
+    pitch = 0,
+    targetYaw = 0,
+    targetPitch = 0,
+    mouseX = 0,
+    mouseY = 0,
+    wideView = 1,
+    state = 'intro',
+    flyAmount = 0,
+    flyTarget = null,
+    walkButtonHeld = false,
+    currentMonth = -1,
+    stepPhase = 0,
+    nearFrame = null,
+    hoveredFrame = null,
+    reachedEnd = false;
+  const pressedKeys = new Set();
+  const animate = (duration, update, ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)) =>
+    new Promise((resolve) => {
+      if (reducedMotion) {
+        update(1);
+        return resolve();
+      }
+      const startTime = performance.now(),
+        tick = (now) => {
+          const progress = Math.min(1, Math.max(0, (now - startTime) / duration));
+          update(ease(progress));
+          progress < 1 ? requestAnimationFrame(tick) : resolve();
+        };
+      requestAnimationFrame(tick);
+    });
+  const walkTo = (distance) => {
+    walked = clamp(distance, 0, ROAD_END);
+    speed = scrollSpeed = 0;
+    yaw = pitch = targetYaw = targetPitch = 0;
+  };
+  element('road').innerHTML =
+    MONTH_NAMES.map(
+      (monthName, index) =>
+        `<button data-m="${index}" aria-label="${monthName}">${monthName.slice(0, 3)}<b>${monthName[0]}</b></button>`,
+    ).join('') + '<i id="me"></i>';
+  let travelling = false;
+  async function travel(distance) {
+    // through the light at the end of the road
+    if (travelling) return;
+    travelling = true;
+    const light = element('light');
+    await light.animate(
+      [
+        {
+          opacity: 0,
+          clipPath: 'circle(0% at 50% 44%)',
+        },
+        {
+          opacity: 1,
+          clipPath: 'circle(120% at 50% 44%)',
+        },
+      ],
+      {
+        duration: reducedMotion ? 1 : 620,
+        easing: 'cubic-bezier(.6,0,.8,.4)',
+        fill: 'forwards',
+      },
+    ).finished;
+    walkTo(distance);
+    reachedEnd = false;
+    await wait(180);
+    light.animate(
+      [
+        {
+          opacity: 1,
+          clipPath: 'circle(120% at 50% 44%)',
+        },
+        {
+          opacity: 0,
+          clipPath: 'circle(120% at 50% 44%)',
+        },
+      ],
+      {
+        duration: reducedMotion ? 1 : 1100,
+        easing: 'ease-out',
+        fill: 'forwards',
+      },
+    );
+    travelling = false;
+  }
+  element('road').onclick = (event) => {
+    const button = event.target.closest('button');
+    if (button) travel(button.dataset.m * MONTH_LENGTH + 1);
+  };
+  const FORWARD_KEYS = ['w', 'W', 'ArrowUp'],
+    BACKWARD_KEYS = ['s', 'S', 'ArrowDown'];
+  addEventListener('keydown', (event) => {
+    if (state === 'album') {
+      if (event.key === 'Escape') closeAlbum();
+      else if (event.target !== element('title') && /Arrow(Left|Right)/.test(event.key)) {
+        event.preventDefault();
+        stepCards(event.key === 'ArrowLeft' ? -1 : 1);
+      } else keepFocusInside(event, element('album'));
+      return;
+    }
+    if (element('year').classList.contains('open')) {
+      if (event.key === 'Escape') hideYear();
+      else keepFocusInside(event, element('year'));
+      return;
+    }
+    if (state !== 'walk') return;
+    pressedKeys.add(event.key);
+    if (/^(Arrow|w|s)/.test(event.key)) event.preventDefault();
+    if (event.key === 'e' && nearFrame) openAlbum(nearFrame);
+  });
+  addEventListener('keyup', (event) => pressedKeys.delete(event.key));
+  addEventListener('blur', () => {
+    pressedKeys.clear();
+    walkButtonHeld = false;
+  });
+  const keepFocusInside = (event, container) => {
+    if (event.key !== 'Tab') return;
+    const focusable = [...container.querySelectorAll('button,input,[tabindex="0"]')].filter((item) => item.offsetParent);
+    const first = focusable[0],
+      last = focusable.at(-1);
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+  canvas.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      if (state === 'walk') scrollSpeed = clamp(scrollSpeed - event.deltaY * (event.deltaMode ? 30 : 1) * -0.035, -26, 26);
+    },
+    {
+      passive: false,
+    },
+  );
+  const walkButton = element('walk');
+  walkButton.onpointerdown = (event) => {
+    walkButton.setPointerCapture(event.pointerId);
+    walkButtonHeld = true;
+  };
+  walkButton.onpointerup = walkButton.onpointercancel = walkButton.onlostpointercapture = () => (walkButtonHeld = false);
+  walkButton.onkeydown = (event) => {
+    if (event.key === ' ' || event.key === 'Enter') walkButtonHeld = true;
+  };
+  walkButton.onkeyup = () => (walkButtonHeld = false);
+  walkButton.oncontextmenu = (event) => event.preventDefault();
+  let drag = null;
+  const raycaster = world && new THREE.Raycaster(),
+    pointer = world && new THREE.Vector2();
+  const frameUnder = (event) => {
+    pointer.set((event.clientX / innerWidth) * 2 - 1, 1 - (event.clientY / innerHeight) * 2);
+    raycaster.setFromCamera(pointer, camera);
+    raycaster.far = 48;
+    const hit = raycaster.intersectObjects(
+      frames
+        .filter((pictureFrame) => Math.abs(pictureFrame.z + walked) < 60 && pictureFrame.shown > 0.4)
+        .map((pictureFrame) => pictureFrame.prints[0]),
+    )[0];
+    return hit ? hit.object.userData.pictureFrame : null;
+  };
+  canvas.onpointerdown = (event) => {
+    if (state !== 'walk') return;
+    canvas.setPointerCapture(event.pointerId);
+    drag = {
+      x: event.clientX,
+      y: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      distance: 0,
+    };
+    canvas.classList.add('grab');
+  };
+  canvas.onpointermove = (event) => {
+    mouseX = (event.clientX / innerWidth) * 2 - 1;
+    mouseY = (event.clientY / innerHeight) * 2 - 1;
+    if (!drag) {
+      hoveredFrame = state === 'walk' ? frameUnder(event) : null;
+      canvas.classList.toggle('hit', !!hoveredFrame);
+      return;
+    }
+    const moveX = event.clientX - drag.lastX,
+      moveY = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    drag.distance += Math.abs(moveX) + Math.abs(moveY);
+    targetYaw = clamp(targetYaw + moveX * 0.0034, -2.4, 2.4);
+    if (event.pointerType === 'touch') scrollSpeed = clamp(scrollSpeed - moveY * 0.09, -20, 20);
+    else targetPitch = clamp(targetPitch + moveY * 0.0026, -0.5, 0.7);
+  };
+  canvas.onpointerup = canvas.onpointercancel = (event) => {
+    canvas.classList.remove('grab');
+    if (drag && drag.distance < 7 && event.type === 'pointerup') {
+      const pictureFrame = frameUnder(event);
+      if (pictureFrame) openAlbum(pictureFrame);
+    }
+    drag = null;
+  };
+  canvas.onpointerleave = () => (hoveredFrame = null);
+  const showMonthName = (month) => {
+    currentMonth = month;
+    const heading = element('where').firstChild;
+    heading.setAttribute('aria-label', MONTH_NAMES[month]);
+    heading.innerHTML = [...MONTH_NAMES[month]].map((letter) => `<span aria-hidden="true">${letter}</span>`).join('');
+    element('where').lastChild.textContent = WORLD_MONTHS[month].place;
+    if (!reducedMotion) {
+      [...heading.children].forEach((letterElement, i) =>
+        letterElement.animate(
+          [
+            {
+              transform: 'translateY(105%)',
+            },
+            {
+              transform: 'none',
+            },
+          ],
+          {
+            duration: 800,
+            delay: i * 38,
+            easing: 'cubic-bezier(.16,.9,.24,1)',
+            fill: 'backwards',
+          },
+        ),
+      );
+      element('where').lastChild.animate(
+        [
+          {
+            opacity: 0,
+          },
+          {
+            opacity: 1,
+          },
+        ],
+        {
+          duration: 700,
+          delay: 450,
+          fill: 'backwards',
+        },
+      );
+    }
+    document
+      .querySelectorAll('#road button')
+      .forEach((button, i) =>
+        i === month ? button.setAttribute('aria-current', 'true') : button.removeAttribute('aria-current'),
+      );
+    const tint = WORLD_MONTHS[month].skyTop.map((channel, i) =>
+      Math.round((channel * 0.55 + WORLD_MONTHS[month].skyMiddle[i] * 0.1) * 190),
+    );
+    document.documentElement.style.setProperty('--deep', tint.join());
+  };
+  const aim = world && {
+    position: new THREE.Vector3(),
+    rotation: new THREE.Quaternion(),
+    matrix: new THREE.Matrix4(),
+    angles: new THREE.Euler(0, 0, 0, 'YXZ'),
+    target: new THREE.Vector3(),
+    up: new THREE.Vector3(0, 1, 0),
+    highPosition: new THREE.Vector3(),
+    highRotation: new THREE.Quaternion(),
+    closePosition: new THREE.Vector3(),
+    closeRotation: new THREE.Quaternion(),
+  };
+  let lastTime = performance.now();
+  function drawFrame(now) {
+    requestAnimationFrame(drawFrame);
+    const seconds = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    if (element('year').classList.contains('full')) return;
+    if (state === 'walk' && !travelling) {
+      const runFactor = pressedKeys.has('Shift') ? 1.8 : 1,
+        wantedSpeed =
+          (walkButtonHeld || FORWARD_KEYS.some((key) => pressedKeys.has(key)) ? 8.5 * runFactor : 0) -
+          (BACKWARD_KEYS.some((key) => pressedKeys.has(key)) ? 6 : 0) +
+          scrollSpeed;
+      if (pressedKeys.has('ArrowLeft') || pressedKeys.has('a')) targetYaw += seconds * 1.5;
+      if (pressedKeys.has('ArrowRight') || pressedKeys.has('d')) targetYaw -= seconds * 1.5;
+      targetYaw = clamp(targetYaw, -2.4, 2.4);
+      speed += (wantedSpeed - speed) * (1 - Math.exp(-seconds * 5));
+      scrollSpeed *= Math.exp(-seconds * 2.6);
+      walked = clamp(walked + speed * seconds, 0, ROAD_END);
+      if (Math.abs(speed) > 3 && !drag) {
+        targetYaw *= Math.exp(-seconds * 0.9);
+        targetPitch *= Math.exp(-seconds * 0.9);
+      }
+    } else speed *= Math.exp(-seconds * 6);
+    yaw += (targetYaw - yaw) * (1 - Math.exp(-seconds * 9));
+    pitch += (targetPitch - pitch) * (1 - Math.exp(-seconds * 9));
+    stepPhase += speed * seconds;
+    const z = -walked,
+      bobHeight = reducedMotion ? 0 : Math.sin(stepPhase * 1.9) * 0.045 * clamp(Math.abs(speed) / 6, 0, 1);
+    aim.position.set(roadX(z) + (reducedMotion ? 0 : Math.sin(stepPhase * 0.95) * 0.03), roadY(z) + 2.35 + bobHeight, z);
+    aim.target.set(roadX(z - 16), roadY(z - 16) + 2.55, z - 16);
+    aim.matrix.lookAt(aim.position, aim.target, aim.up);
+    aim.rotation.setFromRotationMatrix(aim.matrix);
+    aim.angles.setFromQuaternion(aim.rotation);
+    aim.angles.y += yaw - (reducedMotion ? 0 : mouseX * 0.07);
+    aim.angles.x = clamp(aim.angles.x + pitch - (reducedMotion ? 0 : mouseY * 0.035), -1.2, 1.2);
+    aim.angles.z = 0;
+    aim.rotation.setFromEuler(aim.angles);
+    if (wideView > 0.001) {
+      aim.highPosition.set(roadX(z - 20) * 0.4, 19 + Math.sin(now * 0.0004) * 0.5, z + 34);
+      aim.target.set(roadX(z - 60) * 0.5, 6.5, z - 60);
+      aim.matrix.lookAt(aim.highPosition, aim.target, aim.up);
+      aim.highRotation.setFromRotationMatrix(aim.matrix);
+      aim.position.lerp(aim.highPosition, wideView);
+      aim.rotation.slerp(aim.highRotation, wideView);
+    }
+    if (flyTarget) {
+      const frameGroup = flyTarget.group,
+        distance = Math.max(5.1, (4.9 / camera.aspect / Math.tan((camera.fov * Math.PI) / 360)) * 0.56);
+      aim.closePosition.set(0, 0, distance).applyAxisAngle(aim.up, frameGroup.rotation.y).add(frameGroup.position);
+      aim.target.copy(frameGroup.position);
+      aim.matrix.lookAt(aim.closePosition, aim.target, aim.up);
+      aim.closeRotation.setFromRotationMatrix(aim.matrix);
+      aim.position.lerp(aim.closePosition, flyAmount);
+      aim.rotation.slerp(aim.closeRotation, flyAmount);
+    }
+    camera.position.copy(aim.position);
+    camera.quaternion.copy(aim.rotation);
+    nearFrame = null;
+    let nearestAhead = 99;
+    for (const pictureFrame of frames) {
+      const ahead = -pictureFrame.z - walked;
+      if (ahead < 95 && ahead > -40 && !pictureFrame.texture) printOnFrame(pictureFrame);
+      if (ahead > 3 && ahead < 21 && ahead < nearestAhead) {
+        nearestAhead = ahead;
+        nearFrame = pictureFrame;
+      }
+      const inView = ahead < 62 || wideView > 0.01;
+      pictureFrame.shown += ((inView ? 1 : 0) - pictureFrame.shown) * (1 - Math.exp(-seconds * 2.6));
+      const wantedHover = pictureFrame === hoveredFrame || pictureFrame === flyTarget ? 1 : pictureFrame === nearFrame ? 0.4 : 0;
+      pictureFrame.hover += (wantedHover - pictureFrame.hover) * (1 - Math.exp(-seconds * 8));
+      const hover = pictureFrame.hover,
+        sway = reducedMotion ? 0 : Math.sin(now * 0.0011 + pictureFrame.z) * 0.018;
+      pictureFrame.hub.scale.setScalar(Math.max(0.001, pictureFrame.shown) * (1 + hover * 0.05));
+      pictureFrame.hub.position.y = (1 - pictureFrame.shown) * 3 - 0.12;
+      pictureFrame.hub.rotation.z = sway * (1 - flyAmount) + (1 - pictureFrame.shown) * 0.5;
+      pictureFrame.hub.position.z = hover * 0.12;
+      pictureFrame.prints[1].rotation.z = -0.05 - hover * 0.11;
+      pictureFrame.prints[2].rotation.z = 0.06 + hover * 0.13;
+      pictureFrame.prints[1].position.x = hover * 0.26;
+      pictureFrame.prints[2].position.x = -hover * 0.28;
+    }
+    const openButton = element('near');
+    if (state === 'walk') {
+      openButton.classList.toggle('off', !nearFrame);
+      if (nearFrame && openButton.pictureFrame !== nearFrame) {
+        openButton.pictureFrame = nearFrame;
+        openButton.textContent = 'Open “' + titleOf(nearFrame.month, nearFrame.index) + '”';
+      }
+    }
+    const month = Math.min(11, Math.floor(walked / MONTH_LENGTH));
+    if (month !== currentMonth) showMonthName(month);
+    element('me').style.left = (walked / (MONTH_LENGTH * 12)) * 100 + '%';
+    if (!travelling && state === 'walk') {
+      element('light').style.opacity = smoothstep(ROAD_END - 26, ROAD_END, walked);
+      if (walked > ROAD_END - 1.5 && !reachedEnd) {
+        reachedEnd = true;
+        showYear(true);
+      }
+    }
+    world.render(z, wideView, seconds);
+  }
+  element('near').onclick = () => nearFrame && openAlbum(nearFrame);
 
-const setWhere = m => { month = m; const h = $('where').firstChild; h.setAttribute('aria-label', MONTHS[m]); h.innerHTML = [...MONTHS[m]].map(c => `<span aria-hidden="true">${c}</span>`).join(''); $('where').lastChild.textContent = LAND[m].place; if (!calm) { [...h.children].forEach((c, i) => c.animate([{ transform: 'translateY(105%)' }, { transform: 'none' }], { duration: 800, delay: i * 38, easing: 'cubic-bezier(.16,.9,.24,1)', fill: 'backwards' })); $('where').lastChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: 450, fill: 'backwards' }); } document.querySelectorAll('#road button').forEach((b, i) => i === m ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); const c = LAND[m].top.map((x, i) => Math.round((x * .55 + LAND[m].mid[i] * .1) * 190)); document.documentElement.style.setProperty('--deep', c.join()); };
+  /* ---------- album ---------- */
+  const track = element('track');
+  let openFrame = null,
+    cardIndex = 0,
+    returnFocusTo = null;
+  const cards = () => [...track.children];
+  const screenRect = (pictureFrame) => {
+    const corners = [
+      [-2.15, 1.8],
+      [2.15, -1.8],
+    ].map(([x, y]) => new THREE.Vector3(x, y, 0).applyMatrix4(pictureFrame.hub.matrixWorld).project(camera));
+    const [topLeft, bottomRight] = corners.map((point) => [((point.x + 1) / 2) * innerWidth, ((1 - point.y) / 2) * innerHeight]);
+    return {
+      x: (topLeft[0] + bottomRight[0]) / 2,
+      y: (topLeft[1] + bottomRight[1]) / 2,
+      w: bottomRight[0] - topLeft[0],
+    };
+  };
+  const dealCards = (from, opening) =>
+    Promise.all(
+      cards().map((card, index) => {
+        const box = card.getBoundingClientRect(),
+          startPose = `translate(${from.x - box.x - box.width / 2}px,${from.y - box.y - box.height / 2}px) scale(${from.w / box.width}) rotate(${[0, -4, 5, -7][index % 4]}deg)`,
+          farAway = Math.abs(index - cardIndex) > 3;
+        if (reducedMotion || farAway) return;
+        const keyframes = [
+          {
+            transform: startPose,
+            opacity: 1,
+            zIndex: 9 - index,
+          },
+          {
+            transform: 'none',
+            zIndex: 9 - index,
+          },
+        ];
+        card.style.zIndex = 20 - Math.abs(index - cardIndex);
+        return card
+          .animate(opening ? keyframes : keyframes.reverse(), {
+            duration: opening ? 850 : 520,
+            delay: opening ? 90 * index : 30 * index,
+            easing: opening ? 'cubic-bezier(.2,.9,.22,1)' : 'cubic-bezier(.6,0,.4,1)',
+            fill: 'both',
+          })
+          .finished.then((animation) => {
+            if (opening) animation.cancel();
+          });
+      }),
+    );
+  async function fillAlbum(pictureFrame) {
+    let pictures = picturesFor(pictureFrame.month, pictureFrame.index);
+    const missing = [];
+    track.textContent = '';
+    cardIndex = 0;
+    for (const [index, picture] of pictures.entries()) {
+      const card = document.createElement('figure');
+      card.className = 'card';
+      let image;
+      if (picture.art) image = await drawPicture(picture, pictureFrame.month);
+      else {
+        try {
+          image = await loadImage(picture.src);
+        } catch {
+          missing.push(picture.src);
+          continue;
+        }
+        image.alt = `${titleOf(pictureFrame.month, pictureFrame.index)}, picture ${index + 1}`;
+      }
+      if (picture.art) {
+        image.setAttribute('role', 'img');
+        image.setAttribute('aria-label', `Sample painting: ${picture.art.replace(/:\S+/g, '')}`);
+      }
+      card.append(image);
+      if (picture.photo) {
+        const removeButton = document.createElement('button');
+        removeButton.className = 'pill x';
+        removeButton.textContent = 'Remove';
+        removeButton.onclick = () => removePhoto(picture.photo);
+        card.append(removeButton);
+      }
+      track.append(card);
+      if (picture.art) await wait(0);
+    }
+    if (!track.children.length) {
+      pictures = samplePictures(pictureFrame.month, pictureFrame.index);
+      for (const picture of pictures) {
+        const card = document.createElement('figure');
+        card.className = 'card';
+        card.append(await drawPicture(picture, pictureFrame.month));
+        track.append(card);
+      }
+    }
+    element('albumWhen').textContent = `${MONTH_NAMES[pictureFrame.month]} ${YEAR}`;
+    element('title').value = titleOf(pictureFrame.month, pictureFrame.index);
+    element('note').textContent = pictures[0].photo ? '' : MEMORIES[pictureFrame.month][pictureFrame.index].note;
+    element('sample').textContent = missing.length
+      ? `Could not find ${missing.join(', ')}. Check the file name in memories.js.`
+      : pictures[0].art
+        ? 'These are sample pictures. Your photos will replace them.'
+        : '';
+    markCurrentCard();
+  }
+  const markCurrentCard = () => {
+    const all = cards();
+    all.forEach((card, index) => card.classList.toggle('mid', index === cardIndex));
+    element('count').textContent = `${cardIndex + 1} of ${all.length}`;
+    element('prev').disabled = cardIndex === 0;
+    element('next').disabled = cardIndex >= all.length - 1;
+    element('prev').style.opacity = cardIndex ? 1 : 0.4;
+    element('next').style.opacity = cardIndex < all.length - 1 ? 1 : 0.4;
+  };
+  const stepCards = (direction) =>
+    cards()[clamp(cardIndex + direction, 0, cards().length - 1)]?.scrollIntoView({
+      behavior: reducedMotion ? 'auto' : 'smooth',
+      inline: 'center',
+      block: 'nearest',
+    });
+  element('prev').onclick = () => stepCards(-1);
+  element('next').onclick = () => stepCards(1);
+  track.onscroll = () => {
+    const center = innerWidth / 2;
+    let nearest = 1e9,
+      nearestIndex = 0;
+    cards().forEach((card, index) => {
+      const box = card.getBoundingClientRect(),
+        distance = Math.abs(box.x + box.width / 2 - center);
+      if (distance < nearest) {
+        nearest = distance;
+        nearestIndex = index;
+      }
+    });
+    if (nearestIndex !== cardIndex) {
+      cardIndex = nearestIndex;
+      markCurrentCard();
+    }
+  };
+  track.addEventListener(
+    'wheel',
+    (event) => {
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && !track.busy) {
+        track.busy = true;
+        stepCards(Math.sign(event.deltaY));
+        setTimeout(() => (track.busy = false), 420);
+      }
+    },
+    {
+      passive: true,
+    },
+  );
+  track.onclick = (event) => {
+    const card = event.target.closest('.card');
+    if (!card) closeAlbum();
+    else if (!event.target.closest('button')) stepCards(cards().indexOf(card) - cardIndex);
+  };
+  async function openAlbum(pictureFrame) {
+    if (state !== 'walk' || travelling) return;
+    state = 'opening';
+    openFrame = pictureFrame;
+    returnFocusTo = document.activeElement;
+    hoveredFrame = null;
+    walkButtonHeld = false;
+    pressedKeys.clear();
+    scrollSpeed = 0;
+    document.body.classList.add('away');
+    flyTarget = pictureFrame;
+    canvas.classList.remove('hit');
+    const filled = fillAlbum(pictureFrame);
+    await animate(1050, (progress) => (flyAmount = progress));
+    await filled;
+    if (!pictureFrame.texture?.isTexture) await wait(60);
+    const from = screenRect(pictureFrame);
+    track.scrollLeft = 0;
+    element('album').classList.add('open');
+    pictureFrame.hub.visible = false;
+    state = 'album';
+    element('close').focus({
+      preventScroll: true,
+    });
+    await dealCards(from, true);
+    cards().forEach((card) => (card.style.zIndex = ''));
+  }
+  async function closeAlbum() {
+    if (state !== 'album') return;
+    state = 'closing';
+    const pictureFrame = openFrame;
+    saveName();
+    element('album').classList.remove('open');
+    await dealCards(screenRect(pictureFrame), false);
+    pictureFrame.hub.visible = true;
+    track.textContent = '';
+    document.body.classList.remove('away');
+    await animate(900, (progress) => (flyAmount = 1 - progress));
+    flyTarget = null;
+    flyAmount = 0;
+    state = 'walk';
+    if (returnFocusTo?.isConnected && returnFocusTo !== document.body)
+      returnFocusTo.focus({
+        preventScroll: true,
+      });
+  }
+  element('close').onclick = closeAlbum;
+  const saveName = () => {
+    if (!openFrame) return;
+    const key = slotKey(openFrame.month, openFrame.index),
+      title = element('title').value.trim();
+    if (title === titleOf(openFrame.month, openFrame.index)) return;
+    if (title && title !== MEMORIES[openFrame.month][openFrame.index].title) customTitles[key] = title;
+    else delete customTitles[key];
+    try {
+      localStorage.setItem('walk-names', JSON.stringify(customTitles));
+    } catch {}
+    element('title').value = titleOf(openFrame.month, openFrame.index);
+    element('near').pictureFrame = null;
+    refreshFrame(openFrame.month, openFrame.index);
+  };
+  element('title').onchange = saveName;
+  element('title').onkeydown = (event) => {
+    if (event.key === 'Enter') event.target.blur();
+  };
 
-const A = world && { p: new THREE.Vector3(), q: new THREE.Quaternion(), m: new THREE.Matrix4(), e: new THREE.Euler(0, 0, 0, 'YXZ'), t: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), hp: new THREE.Vector3(), hq: new THREE.Quaternion(), fp: new THREE.Vector3(), fq: new THREE.Quaternion() };
-let last = performance.now();
-function frame(now) {
-  requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; if ($('year').classList.contains('full')) return;
-  if (state === 'walk' && !jumping) { const run = keys.has('Shift') ? 1.8 : 1, want = (held || WALK.some(k => keys.has(k)) ? 8.5 * run : 0) - (BACK.some(k => keys.has(k)) ? 6 : 0) + wheel; if (keys.has('ArrowLeft') || keys.has('a')) ty += dt * 1.5; if (keys.has('ArrowRight') || keys.has('d')) ty -= dt * 1.5; ty = clamp(ty, -2.4, 2.4); v += (want - v) * (1 - Math.exp(-dt * 5)); wheel *= Math.exp(-dt * 2.6); s = clamp(s + v * dt, 0, END); if (Math.abs(v) > 3 && !drag) { ty *= Math.exp(-dt * .9); tp *= Math.exp(-dt * .9); } } else v *= Math.exp(-dt * 6);
-  yaw += (ty - yaw) * (1 - Math.exp(-dt * 9)); pitch += (tp - pitch) * (1 - Math.exp(-dt * 9)); bob += v * dt;
-  const z = -s, b = calm ? 0 : Math.sin(bob * 1.9) * .045 * clamp(Math.abs(v) / 6, 0, 1);
-  A.p.set(px(z) + (calm ? 0 : Math.sin(bob * .95) * .03), py(z) + 2.35 + b, z); A.t.set(px(z - 16), py(z - 16) + 2.55, z - 16);
-  A.m.lookAt(A.p, A.t, A.up); A.q.setFromRotationMatrix(A.m); A.e.setFromQuaternion(A.q); A.e.y += yaw - (calm ? 0 : mx * .07); A.e.x = clamp(A.e.x + pitch - (calm ? 0 : my * .035), -1.2, 1.2); A.e.z = 0; A.q.setFromEuler(A.e);
-  if (wide > .001) { A.hp.set(px(z - 20) * .4, 19 + Math.sin(now * .0004) * .5, z + 34); A.t.set(px(z - 60) * .5, 6.5, z - 60); A.m.lookAt(A.hp, A.t, A.up); A.hq.setFromRotationMatrix(A.m); A.p.lerp(A.hp, wide); A.q.slerp(A.hq, wide); }
-  if (flyTo) { const o = flyTo.g, k = Math.max(5.1, 4.9 / camera.aspect / Math.tan(camera.fov * Math.PI / 360) * .56); A.fp.set(0, 0, k).applyAxisAngle(A.up, o.rotation.y).add(o.position); A.t.copy(o.position); A.m.lookAt(A.fp, A.t, A.up); A.fq.setFromRotationMatrix(A.m); A.p.lerp(A.fp, fly); A.q.slerp(A.fq, fly); }
-  camera.position.copy(A.p); camera.quaternion.copy(A.q);
-  nearF = null; let best = 99;
-  for (const f of frames) { const ahead = -f.z - s; if (ahead < 95 && ahead > -40 && !f.tex) print(f); if (ahead > 3 && ahead < 21 && ahead < best) { best = ahead; nearF = f; } const on = ahead < 62 || wide > .01; f.show += ((on ? 1 : 0) - f.show) * (1 - Math.exp(-dt * 2.6)); const h = f === hot || f === flyTo ? 1 : f === nearF ? .4 : 0; f.hover += (h - f.hover) * (1 - Math.exp(-dt * 8)); const w = f.hover, sw = calm ? 0 : Math.sin(now * .0011 + f.z) * .018; f.hub.scale.setScalar(Math.max(.001, f.show) * (1 + w * .05)); f.hub.position.y = (1 - f.show) * 3 - .12; f.hub.rotation.z = sw * (1 - fly) + (1 - f.show) * .5; f.hub.position.z = w * .12; f.prints[1].rotation.z = -.05 - w * .11; f.prints[2].rotation.z = .06 + w * .13; f.prints[1].position.x = w * .26; f.prints[2].position.x = -w * .28; }
-  const n = $('near'); if (state === 'walk') { n.classList.toggle('off', !nearF); if (nearF && n.f !== nearF) { n.f = nearF; n.textContent = 'Open “' + nameOf(nearF.m, nearF.i) + '”'; } }
-  const m = Math.min(11, Math.floor(s / L)); if (m !== month) setWhere(m); $('me').style.left = s / (L * 12) * 100 + '%';
-  if (!jumping && state === 'walk') { $('light').style.opacity = sst(END - 26, END, s); if (s > END - 1.5 && !finished) { finished = true; showYear(true); } }
-  world.render(z, wide, dt);
-}
-$('near').onclick = () => nearF && openAlbum(nearF);
+  /* ---------- whole year ---------- */
+  let thumbnailRun = 0;
+  async function showYear(atEnd) {
+    const yearPage = element('year'),
+      thisRun = ++thumbnailRun;
+    if (state === 'intro' || yearPage.classList.contains('open')) return;
+    returnFocusTo = document.activeElement;
+    element('yearTitle').textContent = atEnd ? `That was ${YEAR}` : 'The whole year';
+    element('again').hidden = !atEnd;
+    yearPage.scrollTop = 0;
+    document.body.classList.add('away');
+    state = 'year';
+    walkButtonHeld = false;
+    pressedKeys.clear();
+    scrollSpeed = 0;
+    element('months').innerHTML = MONTH_NAMES.map(
+      (monthName, month) =>
+        `<section><div><h3>${monthName}</h3><p>${WORLD_MONTHS[month].place}</p></div><div class="four">${MEMORIES[month].map((_, index) => `<button data-m="${month}" data-i="${index}"><canvas width="420" height="280"></canvas><span></span></button>`).join('')}</div></section>`,
+    ).join('');
+    const buttons = [...element('months').querySelectorAll('button')];
+    buttons.forEach((button) => (button.lastChild.textContent = titleOf(+button.dataset.m, +button.dataset.i)));
+    yearPage.classList.add('open');
+    element('yearClose').focus({
+      preventScroll: true,
+    });
+    if (!reducedMotion)
+      buttons.slice(0, 12).forEach((button, index) =>
+        button.animate(
+          [
+            {
+              transform: 'translateY(60px) rotate(4deg)',
+              opacity: 0,
+            },
+            {
+              transform: 'none',
+              opacity: 1,
+            },
+          ],
+          {
+            duration: 700,
+            delay: 120 + index * 45,
+            easing: 'cubic-bezier(.16,.9,.24,1)',
+            fill: 'backwards',
+          },
+        ),
+      );
+    for (const button of buttons) {
+      if (thisRun !== thumbnailRun) return;
+      const month = +button.dataset.m;
+      try {
+        button.firstChild
+          .getContext('2d')
+          .drawImage(await drawPicture(picturesFor(month, +button.dataset.i)[0], month, 420), 0, 0, 420, 280);
+      } catch {}
+      await wait(0);
+    }
+  }
+  function hideYear() {
+    thumbnailRun++;
+    element('year').classList.remove('open');
+    document.body.classList.remove('away');
+    state = world ? 'walk' : 'year';
+    if (reachedEnd) {
+      walked = ROAD_END - 30;
+      element('light').style.opacity = 0;
+      reachedEnd = false;
+    }
+    returnFocusTo?.focus?.({
+      preventScroll: true,
+    });
+  }
+  element('allBtn').onclick = () => showYear(false);
+  element('yearClose').onclick = hideYear;
+  element('again').onclick = async () => {
+    reachedEnd = false;
+    element('light').style.opacity = 0;
+    const trip = travel(0);
+    await wait(640);
+    hideYear();
+    await trip;
+  };
+  element('months').onclick = async (event) => {
+    const button = event.target.closest('button');
+    if (!button || !world) return;
+    const pictureFrame = frames.find(
+      (pictureFrame) => pictureFrame.month === +button.dataset.m && pictureFrame.index === +button.dataset.i,
+    );
+    reachedEnd = false;
+    element('light').style.opacity = 0;
+    const trip = travel(-pictureFrame.z - 9);
+    await wait(640);
+    hideYear();
+    await trip;
+    await wait(700);
+    openAlbum(pictureFrame);
+  };
 
-/* ---------- album ---------- */
-const track = $('track'); let cur = null, idx = 0, back = null;
-const cards = () => [...track.children];
-const screenRect = f => { const c = [[-2.15, 1.8], [2.15, -1.8]].map(([x, y]) => new THREE.Vector3(x, y, 0).applyMatrix4(f.hub.matrixWorld).project(camera)); const [a, b] = c.map(p => [(p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight]); return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, w: b[0] - a[0] }; };
-const deal = (r, open) => Promise.all(cards().map((c, k) => { const q = c.getBoundingClientRect(), t = `translate(${r.x - q.x - q.width / 2}px,${r.y - q.y - q.height / 2}px) scale(${r.w / q.width}) rotate(${[0, -4, 5, -7][k % 4]}deg)`, away = Math.abs(k - idx) > 3; if (calm || away) return; const fr = [{ transform: t, opacity: 1, zIndex: 9 - k }, { transform: 'none', zIndex: 9 - k }]; c.style.zIndex = 20 - Math.abs(k - idx); return c.animate(open ? fr : fr.reverse(), { duration: open ? 850 : 520, delay: open ? 90 * k : 30 * k, easing: open ? 'cubic-bezier(.2,.9,.22,1)' : 'cubic-bezier(.6,0,.4,1)', fill: 'both' }).finished.then(a => { if (open) a.cancel(); }); }));
-async function fill(f) {
-  let list = pictures(f.m, f.i); const missing = []; track.textContent = ''; idx = 0;
-  for (const [k, q] of list.entries()) { const c = document.createElement('figure'); c.className = 'card'; let el; if (q.art) el = await picture(q, f.m); else { try { el = await loadImg(q.src); } catch { missing.push(q.src); continue; } el.alt = `${nameOf(f.m, f.i)}, picture ${k + 1}`; } if (q.art) { el.setAttribute('role', 'img'); el.setAttribute('aria-label', `Sample painting: ${q.art.replace(/:\S+/g, '')}`); } c.append(el); if (q.p) { const x = document.createElement('button'); x.className = 'pill x'; x.textContent = 'Remove'; x.onclick = () => removePhoto(q.p); c.append(x); } track.append(c); if (q.art) await wait(0); }
-  if (!track.children.length) { list = samples(f.m, f.i); for (const q of list) { const c = document.createElement('figure'); c.className = 'card'; c.append(await picture(q, f.m)); track.append(c); } }
-  $('albumWhen').textContent = `${MONTHS[f.m]} ${YEAR}`; $('title').value = nameOf(f.m, f.i); $('note').textContent = list[0].p ? '' : MEMORIES[f.m][f.i].note; $('sample').textContent = missing.length ? `Could not find ${missing.join(', ')}. Check the file name in memories.js.` : list[0].art ? 'These are sample pictures. Your photos will replace them.' : ''; mark();
-}
-const mark = () => { const l = cards(); l.forEach((c, k) => c.classList.toggle('mid', k === idx)); $('count').textContent = `${idx + 1} of ${l.length}`; $('prev').disabled = idx === 0; $('next').disabled = idx >= l.length - 1; $('prev').style.opacity = idx ? 1 : .4; $('next').style.opacity = idx < l.length - 1 ? 1 : .4; };
-const step = d => cards()[clamp(idx + d, 0, cards().length - 1)]?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
-$('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
-track.onscroll = () => { const c = innerWidth / 2; let b = 1e9, k0 = 0; cards().forEach((x, k) => { const r = x.getBoundingClientRect(), d = Math.abs(r.x + r.width / 2 - c); if (d < b) { b = d; k0 = k; } }); if (k0 !== idx) { idx = k0; mark(); } };
-track.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && !track.busy) { track.busy = true; step(Math.sign(e.deltaY)); setTimeout(() => track.busy = false, 420); } }, { passive: true });
-track.onclick = e => { const c = e.target.closest('.card'); if (!c) closeAlbum(); else if (!e.target.closest('button')) step(cards().indexOf(c) - idx); };
-async function openAlbum(f) {
-  if (state !== 'walk' || jumping) return; state = 'opening'; cur = f; back = document.activeElement; hot = null; held = false; keys.clear(); wheel = 0; document.body.classList.add('away'); flyTo = f; view.classList.remove('hit');
-  const filled = fill(f); await tween(1050, t => fly = t); await filled; if (!f.tex?.isTexture) await wait(60);
-  const r = screenRect(f); track.scrollLeft = 0; $('album').classList.add('open'); f.hub.visible = false; state = 'album'; $('close').focus({ preventScroll: true }); await deal(r, true); cards().forEach(c => c.style.zIndex = '');
-}
-async function closeAlbum() {
-  if (state !== 'album') return; state = 'closing'; const f = cur; saveName(); $('album').classList.remove('open'); await deal(screenRect(f), false); f.hub.visible = true; track.textContent = ''; document.body.classList.remove('away'); await tween(900, t => fly = 1 - t); flyTo = null; fly = 0; state = 'walk'; if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
-}
-$('close').onclick = closeAlbum;
-const saveName = () => { if (!cur) return; const k = slot(cur.m, cur.i), n = $('title').value.trim(); if (n === nameOf(cur.m, cur.i)) return; if (n && n !== MEMORIES[cur.m][cur.i].title) names[k] = n; else delete names[k]; try { localStorage.setItem('walk-names', JSON.stringify(names)); } catch {} $('title').value = nameOf(cur.m, cur.i); $('near').f = null; refresh(cur.m, cur.i); };
-$('title').onchange = saveName; $('title').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+  /* ---------- adding photos ---------- */
+  let toastTimer;
+  const toast = (message) => {
+    element('toast').textContent = message;
+    element('toast').classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => element('toast').classList.remove('on'), 5200);
+  };
+  async function takenAt(file) {
+    // the camera's own date if the JPEG carries one, else the file date
+    try {
+      const data = new DataView(await file.slice(0, 131072).arrayBuffer());
+      if (data.getUint16(0) === 0xffd8)
+        for (let offset = 2; offset < data.byteLength - 10;) {
+          const marker = data.getUint16(offset),
+            length = data.getUint16(offset + 2);
+          if (marker === 0xffe1 && data.getUint32(offset + 4) === 0x45786966) {
+            const tiffStart = offset + 10,
+              littleEndian = data.getUint16(tiffStart) === 0x4949,
+              readUint16 = (position) => data.getUint16(tiffStart + position, littleEndian),
+              readUint32 = (position) => data.getUint32(tiffStart + position, littleEndian);
+            const findTag = (start, tag) => {
+              for (let entry = 0, count = readUint16(start); entry < count; entry++)
+                if (readUint16(start + 2 + entry * 12) === tag) return readUint32(start + 10 + entry * 12);
+            };
+            const exifOffset = findTag(readUint32(4), 0x8769),
+              dateOffset = (exifOffset && findTag(exifOffset, 0x9003)) || findTag(readUint32(4), 0x0132);
+            if (dateOffset) {
+              let text = '';
+              for (let i = 0; i < 19; i++) text += String.fromCharCode(data.getUint8(tiffStart + dateOffset + i));
+              const parts = text.match(/\d+/g).map(Number);
+              if (parts[0] > 1970) return new Date(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5]);
+            }
+            break;
+          }
+          if ((marker & 0xff00) !== 0xff00) break;
+          offset += 2 + length;
+        }
+    } catch {}
+    return new Date(file.lastModified);
+  }
+  async function shrinkPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = await loadImage(url),
+        scale = Math.min(1, 1800 / Math.max(image.width, image.height)),
+        surface = document.createElement('canvas');
+      surface.width = Math.round(image.width * scale);
+      surface.height = Math.round(image.height * scale);
+      surface.getContext('2d').drawImage(image, 0, 0, surface.width, surface.height);
+      return await new Promise((resolve, reject) =>
+        surface.toBlob((blob) => (blob ? resolve(blob) : reject()), 'image/jpeg', 0.88),
+      );
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  async function addPhotos(files, targetFrame) {
+    files = [...files].filter((file) => file.type.startsWith('image/') || /\.(heic|heif)$/i.test(file.name));
+    if (!files.length) return;
+    toast(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`);
+    const added = [];
+    let unreadable = 0;
+    for (const file of files)
+      try {
+        const date = await takenAt(file);
+        added.push({
+          id: crypto.randomUUID(),
+          t: +date,
+          m: targetFrame ? targetFrame.month : date.getMonth(),
+          i: targetFrame ? targetFrame.index : 0,
+          blob: await shrinkPhoto(file),
+        });
+      } catch {
+        unreadable++;
+      }
+    if (!targetFrame)
+      for (let month = 0; month < 12; month++) {
+        const photos = added.filter((photo) => photo.m === month).sort((a, b) => a.t - b.t);
+        photos.forEach((photo, index) => (photo.i = photos.length < 4 ? index : Math.floor((index * 4) / photos.length)));
+      }
+    added.forEach(rememberPhoto);
+    const saved = await changeStoredPhotos((photoStore) => added.forEach(({ url, ...photo }) => photoStore.put(photo)));
+    new Set(added.map((photo) => slotKey(photo.m, photo.i))).forEach((key) => refreshFrame(...key.split('-').map(Number)));
+    if (targetFrame && state === 'album') {
+      await fillAlbum(targetFrame);
+      track.scrollLeft = 0;
+    }
+    const months = [...new Set(added.map((photo) => photo.m))].sort((a, b) => a - b);
+    toast(
+      [
+        added.length
+          ? `Added ${added.length} photo${added.length > 1 ? 's' : ''} to ${months.length > 3 ? months.length + ' months' : months.map((month) => MONTH_NAMES[month]).join(', ')}.`
+          : '',
+        unreadable ? `${unreadable} could not be read. Save ${unreadable > 1 ? 'them' : 'it'} as JPEG or PNG and try again.` : '',
+        added.length && !saved ? 'This browser will not keep them after you close the page.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+    if (added.length && !targetFrame && state === 'walk')
+      travel(-frames.find((pictureFrame) => pictureFrame.month === months[0]).z - 20);
+  }
+  async function removePhoto(photo) {
+    const key = slotKey(photo.m, photo.i);
+    ownPhotos[key] = ownPhotos[key].filter((other) => other !== photo);
+    URL.revokeObjectURL(photo.url);
+    await changeStoredPhotos((photoStore) => photoStore.delete(photo.id));
+    await fillAlbum(openFrame);
+    refreshFrame(photo.m, photo.i);
+  }
+  let photoTarget = null;
+  const askForPhotos = (pictureFrame) => {
+    photoTarget = pictureFrame;
+    element('files').value = '';
+    element('files').click();
+  };
+  document.querySelectorAll('.addAny').forEach((button) => (button.onclick = () => askForPhotos(null)));
+  element('addHere').onclick = () => askForPhotos(openFrame);
+  element('files').onchange = (event) => addPhotos(event.target.files, photoTarget);
+  let dragDepth = 0;
+  addEventListener('dragenter', (event) => {
+    if (event.dataTransfer?.types.includes('Files')) {
+      dragDepth++;
+      element('drop').hidden = false;
+      element('drop').textContent =
+        state === 'album' ? 'Drop your photos into this memory' : 'Drop your photos and each one goes to its month';
+    }
+  });
+  addEventListener('dragleave', () => {
+    if (dragDepth && !--dragDepth) element('drop').hidden = true;
+  });
+  addEventListener('dragover', (event) => event.preventDefault());
+  addEventListener('drop', (event) => {
+    event.preventDefault();
+    dragDepth = 0;
+    element('drop').hidden = true;
+    addPhotos(event.dataTransfer.files, state === 'album' ? openFrame : null);
+  });
 
-/* ---------- whole year ---------- */
-let thumbs = 0;
-async function showYear(end) {
-  const y = $('year'), me = ++thumbs; if (state === 'intro' || y.classList.contains('open')) return; back = document.activeElement; $('yearTitle').textContent = end ? `That was ${YEAR}` : 'The whole year'; $('again').hidden = !end; y.scrollTop = 0; document.body.classList.add('away'); state = 'year'; held = false; keys.clear(); wheel = 0;
-  $('months').innerHTML = MONTHS.map((n, m) => `<section><div><h3>${n}</h3><p>${LAND[m].place}</p></div><div class="four">${MEMORIES[m].map((_, i) => `<button data-m="${m}" data-i="${i}"><canvas width="420" height="280"></canvas><span></span></button>`).join('')}</div></section>`).join('');
-  const bs = [...$('months').querySelectorAll('button')]; bs.forEach(b => b.lastChild.textContent = nameOf(+b.dataset.m, +b.dataset.i)); y.classList.add('open'); $('yearClose').focus({ preventScroll: true });
-  if (!calm) bs.slice(0, 12).forEach((b, k) => b.animate([{ transform: 'translateY(60px) rotate(4deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 700, delay: 120 + k * 45, easing: 'cubic-bezier(.16,.9,.24,1)', fill: 'backwards' }));
-  for (const b of bs) { if (me !== thumbs) return; const m = +b.dataset.m; try { b.firstChild.getContext('2d').drawImage(await picture(pictures(m, +b.dataset.i)[0], m, 420), 0, 0, 420, 280); } catch {} await wait(0); }
-}
-function hideYear() { thumbs++; $('year').classList.remove('open'); document.body.classList.remove('away'); state = world ? 'walk' : 'year'; if (finished) { s = END - 30; $('light').style.opacity = 0; finished = false; } back?.focus?.({ preventScroll: true }); }
-$('allBtn').onclick = () => showYear(false); $('yearClose').onclick = hideYear; $('again').onclick = async () => { finished = false; $('light').style.opacity = 0; const t = travel(0); await wait(640); hideYear(); await t; };
-$('months').onclick = async e => { const b = e.target.closest('button'); if (!b || !world) return; const f = frames.find(f => f.m === +b.dataset.m && f.i === +b.dataset.i); finished = false; $('light').style.opacity = 0; const t = travel(-f.z - 9); await wait(640); hideYear(); await t; await wait(700); openAlbum(f); };
-
-/* ---------- adding photos ---------- */
-let toastT; const toast = t => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 5200); };
-async function takenAt(file) { // the camera's own date if the JPEG carries one, else the file date
-  try { const d = new DataView(await file.slice(0, 131072).arrayBuffer()); if (d.getUint16(0) === 0xFFD8) for (let o = 2; o < d.byteLength - 10;) { const k = d.getUint16(o), n = d.getUint16(o + 2); if (k === 0xFFE1 && d.getUint32(o + 4) === 0x45786966) { const T = o + 10, le = d.getUint16(T) === 0x4949, u16 = p => d.getUint16(T + p, le), u32 = p => d.getUint32(T + p, le); const find = (p, tag) => { for (let i = 0, c = u16(p); i < c; i++) if (u16(p + 2 + i * 12) === tag) return u32(p + 10 + i * 12); }; const ex = find(u32(4), 0x8769), at0 = (ex && find(ex, 0x9003)) || find(u32(4), 0x0132); if (at0) { let t = ''; for (let i = 0; i < 19; i++) t += String.fromCharCode(d.getUint8(T + at0 + i)); const q = t.match(/\d+/g).map(Number); if (q[0] > 1970) return new Date(q[0], q[1] - 1, q[2], q[3], q[4], q[5]); } break; } if ((k & 0xFF00) !== 0xFF00) break; o += 2 + n; } } catch {}
-  return new Date(file.lastModified);
-}
-async function shrink(file) { const url = URL.createObjectURL(file); try { const im = await loadImg(url), k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return await new Promise((r, no) => c.toBlob(b => b ? r(b) : no(), 'image/jpeg', .88)); } finally { URL.revokeObjectURL(url); } }
-async function addPhotos(files, here) {
-  files = [...files].filter(f => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name)); if (!files.length) return; toast(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`);
-  const done = []; let bad = 0; for (const f of files) try { const d = await takenAt(f); done.push({ id: crypto.randomUUID(), t: +d, m: here ? here.m : d.getMonth(), i: here ? here.i : 0, blob: await shrink(f) }); } catch { bad++; }
-  if (!here) for (let m = 0; m < 12; m++) { const l = done.filter(p => p.m === m).sort((a, b) => a.t - b.t); l.forEach((p, k) => p.i = l.length < 4 ? k : Math.floor(k * 4 / l.length)); }
-  done.forEach(remember); const kept = await store(o => done.forEach(({ url, ...p }) => o.put(p))); new Set(done.map(p => slot(p.m, p.i))).forEach(k => refresh(...k.split('-').map(Number)));
-  if (here && state === 'album') { await fill(here); track.scrollLeft = 0; } const ms = [...new Set(done.map(p => p.m))].sort((a, b) => a - b);
-  toast([done.length ? `Added ${done.length} photo${done.length > 1 ? 's' : ''} to ${ms.length > 3 ? ms.length + ' months' : ms.map(m => MONTHS[m]).join(', ')}.` : '', bad ? `${bad} could not be read. Save ${bad > 1 ? 'them' : 'it'} as JPEG or PNG and try again.` : '', done.length && !kept ? 'This browser will not keep them after you close the page.' : ''].filter(Boolean).join(' '));
-  if (done.length && !here && state === 'walk') travel(-frames.find(f => f.m === ms[0]).z - 20);
-}
-async function removePhoto(p) { const k = slot(p.m, p.i); own[k] = own[k].filter(q => q !== p); URL.revokeObjectURL(p.url); await store(o => o.delete(p.id)); await fill(cur); refresh(p.m, p.i); }
-let target = null; const ask = t => { target = t; $('files').value = ''; $('files').click(); };
-document.querySelectorAll('.addAny').forEach(b => b.onclick = () => ask(null)); $('addHere').onclick = () => ask(cur); $('files').onchange = e => addPhotos(e.target.files, target);
-let over = 0; addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { over++; $('drop').hidden = false; $('drop').textContent = state === 'album' ? 'Drop your photos into this memory' : 'Drop your photos and each one goes to its month'; } }); addEventListener('dragleave', () => { if (over && !--over) $('drop').hidden = true; }); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); over = 0; $('drop').hidden = true; addPhotos(e.dataTransfer.files, state === 'album' ? cur : null); });
-
-/* ---------- start ---------- */
-$('start').onclick = async () => { if (!world) { state = 'none'; $('intro').classList.add('gone'); return showYear(false); } if (state !== 'intro') return; state = 'landing'; $('intro').classList.add('gone'); await tween(3000, t => wide = 1 - t); wide = 0; state = 'walk'; document.body.classList.remove('away'); setWhere(Math.min(11, Math.floor(s / L))); };
-(async () => {
-  try { await Promise.race([Promise.all(['800 40px Overpass', '600 20px Overpass'].map(f => document.fonts.load(f))), wait(2500)]); } catch {}
-  db = await openDb(); if (db) await new Promise(r => { const q = db.transaction('photos').objectStore('photos').getAll(); q.onsuccess = () => { q.result.forEach(remember); r(); }; q.onerror = r; });
-  if (!world) { $('start').disabled = false; return; }
-  for (let m = 0; m < 12; m++) { world.buildMonth(m); if (m === 2) requestAnimationFrame(frame); $('start').textContent = `Laying the road… ${MONTHS[m]}`; await wait(0); }
-  $('start').disabled = false; $('start').textContent = 'Start walking'; window.walkReady = true;
-})();
-window.walkTo = go;
+  /* ---------- start ---------- */
+  element('start').onclick = async () => {
+    if (!world) {
+      state = 'none';
+      element('intro').classList.add('gone');
+      return showYear(false);
+    }
+    if (state !== 'intro') return;
+    state = 'landing';
+    element('intro').classList.add('gone');
+    await animate(3000, (progress) => (wideView = 1 - progress));
+    wideView = 0;
+    state = 'walk';
+    document.body.classList.remove('away');
+    showMonthName(Math.min(11, Math.floor(walked / MONTH_LENGTH)));
+  };
+  (async () => {
+    try {
+      await Promise.race([
+        Promise.all(['800 40px Overpass', '600 20px Overpass'].map((font) => document.fonts.load(font))),
+        wait(2500),
+      ]);
+    } catch {}
+    database = await openDatabase();
+    if (database)
+      await new Promise((resolve) => {
+        const request = database.transaction('photos').objectStore('photos').getAll();
+        request.onsuccess = () => {
+          request.result.forEach(rememberPhoto);
+          resolve();
+        };
+        request.onerror = resolve;
+      });
+    if (!world) {
+      element('start').disabled = false;
+      return;
+    }
+    for (let month = 0; month < 12; month++) {
+      world.buildMonth(month);
+      if (month === 2) requestAnimationFrame(drawFrame);
+      element('start').textContent = `Laying the road… ${MONTH_NAMES[month]}`;
+      await wait(0);
+    }
+    element('start').disabled = false;
+    element('start').textContent = 'Start walking';
+    window.walkReady = true;
+  })();
+  window.walkTo = walkTo;
 }
