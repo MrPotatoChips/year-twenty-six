@@ -70,3 +70,37 @@ function groundHeight(x, z) {
     (noise(x * 0.5, z * 0.5) - 0.5) * 0.25 * smoothstep(3, 5, fromRoad)
   );
 }
+
+/* the ground is drawn as a net of points, closer together near the road. The net of one month: */
+const groundNet = (monthNumber) => {
+  const isDetailed = monthNumber === 7, // Banaue's steps need a finer net
+    fromZ = monthNumber ? -monthNumber * MONTH_LENGTH : 60,
+    toZ = -(monthNumber + 1) * MONTH_LENGTH - (monthNumber === 11 ? 170 : 0),
+    length = fromZ - toZ;
+  return { isDetailed, fromZ, toZ, length, columns: isDetailed ? 190 : 88, rows: Math.round(length / (isDetailed ? 1.1 : 2.2)) };
+};
+const netToSide = (across) => Math.sign(across) * (Math.abs(across) * 34 + Math.abs(across) ** 3 * 116); // across: -1 to 1
+const sideToNet = (side) => {
+  let across = Math.min(1, Math.abs(side) / 60);
+  for (let i = 0; i < 8; i++) across -= (across * 34 + across ** 3 * 116 - Math.abs(side)) / (34 + 348 * across ** 2);
+  return Math.sign(side) * across;
+};
+const monthAt = (z) => clamp(Math.floor(-z / MONTH_LENGTH), 0, 11);
+const isFloodedAt = (z) => !!WORLD_MONTHS[monthAt(z)].flooded;
+
+/* the height of the ground as it is drawn, for the feet to stand on */
+function groundSurface(x, z) {
+  const { fromZ, length, columns, rows } = groundNet(monthAt(z)),
+    row = clamp(((fromZ - z) / length) * rows, 0, rows - 0.001);
+  const heightInRow = (rowNumber) => {
+    const rowZ = fromZ - (rowNumber / rows) * length,
+      column = clamp(((sideToNet(x - roadX(rowZ)) + 1) / 2) * columns, 0, columns - 0.001),
+      heightAt = (columnNumber) => {
+        const cornerX = roadX(rowZ) + netToSide((columnNumber / columns) * 2 - 1);
+        return groundHeight(cornerX, rowZ);
+      };
+    return lerp(heightAt(Math.floor(column)), heightAt(Math.floor(column) + 1), column % 1);
+  };
+  const ground = lerp(heightInRow(Math.floor(row)), heightInRow(Math.floor(row) + 1), row % 1);
+  return Math.abs(x - roadX(z)) < 2.7 ? Math.max(ground, roadY(z) + 0.08) : ground;
+}

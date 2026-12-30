@@ -33,7 +33,8 @@
   const limestoneIsland = (seed) => {
     const random = seededRandom(seed),
       leaves = createSheet(),
-      parts = [];
+      parts = [],
+      solidParts = [];
     for (let i = 0; i < 6; i++) {
       const height = 5 + random() * 9,
         x = (random() - 0.5) * 6,
@@ -41,6 +42,7 @@
         width = 1.6 + random() * 1.5;
       const tower = limestoneTower(seed + i, width * 1.1, height * 0.7, i % 2 ? '#a9ada2' : '#bdbfb2');
       parts.push(tower.translate(x, height * 0.34, z));
+      solidParts.push({ radius: width * 0.95, at: [x, z], top: height * 0.98 });
       for (let bush = 0; bush < 9; bush++) {
         const angle = random() * 6.28,
           up = 0.55 + random() * 0.5,
@@ -50,7 +52,7 @@
         addLeaves(leaves, center, 0.95, 60, ['#3f8a46', '#5fa84c', '#2f7440'], 0.24, random);
       }
     }
-    return mergeShapes([...parts, leaves.finish()]);
+    return makeSolid(mergeShapes([...parts, leaves.finish()]), solidParts);
   };
 
   const bangka = (color, sailColor) => {
@@ -205,6 +207,7 @@
         boat.position.set(roadX(z) - (isMoored ? 10.5 : month.between(17, 40)), -0.8, z);
         boat.scale.setScalar(month.between(1, 1.35));
         month.group.add(boat);
+        month.addSolid({ x: boat.position.x, y: -0.8, z, scale: boat.scale.x, parts: [{ radius: 0.9, top: 0.35 }] });
         floatOnWater(month, boat, i * 1.7, -0.8, isMoored ? 0.3 : month.between(0, 6));
       }
       addBirds(month, 9, -20, 15, 55, '#ffffff');

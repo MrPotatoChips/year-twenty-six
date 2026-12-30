@@ -64,7 +64,11 @@
           const z = month.startZ - distance;
           fieldWalls.push({ x: roadX(z) + side * 20, y: -0.95, z, turn: 0 });
         }
-      month.addCopies(shape(box(33, 0.5, 1.1), '#8a9a4c', [0, 0.2, 0]), MATERIALS.solid, fieldWalls);
+      month.addCopies(
+        makeSolid(shape(box(33, 0.5, 1.1), '#8a9a4c', [0, 0.2, 0]), [{ half: [16.5, 0.55], top: 0.45 }]),
+        MATERIALS.solid,
+        fieldWalls,
+      );
       month.addCopies(PROPS.grassTuft('#7cb84a', '#9ccc5c'), MATERIALS.grass, month.scatter(420, 3, 5, 0.6, 1.2), false);
       plantLoopEdges(month, PROPS.grassTuft('#7cb84a'));
 

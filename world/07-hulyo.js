@@ -76,7 +76,11 @@
             fromRoad = 26 + ((kind * 7 + block * 5) % 23);
           if (distance < MONTH_LENGTH) spots.push({ ...month.groundAt(distance, side * fromRoad), scale: 1, turn: 0 });
         }
-      month.addCopies(building(...size, color), MATERIALS.solid, spots);
+      month.addCopies(
+        makeSolid(building(...size, color), [{ half: [size[0] / 2, size[2] / 2], top: size[1] + 0.15 }]),
+        MATERIALS.solid,
+        spots,
+      );
       month.addCopies(buildingWindows(...size, kind + 5), MATERIALS.glowing, spots, false, 0);
     });
   }
@@ -93,7 +97,7 @@
       ])
         .filter((_, j) => j % 3 === i)
         .map((spot) => ({ ...spot, turn: spot.x > roadX(spot.z) ? -1.1 : 1.1 }));
-      month.addCopies(sariSariStore(signColor), MATERIALS.solid, spots);
+      month.addCopies(makeSolid(sariSariStore(signColor), [{ half: [1.85, 1.3], top: 2.55 }]), MATERIALS.solid, spots);
       month.addCopies(storeWindow(), MATERIALS.glowing, spots, false, 0);
       spots.forEach((spot) => month.glow(spot.x, spot.y + 2, spot.z, '#ff9d3c', 3));
     });
@@ -129,7 +133,7 @@
         posts.push({ x: roadX(z) + side * 5.2, y: roadY(z) - 0.2, z, turn: 0 });
       }
     month.addCopies(
-      electricPost(),
+      makeSolid(electricPost(), [{ radius: 0.14, top: 7 }]),
       MATERIALS.solid,
       posts.filter((post) => post.z > month.startZ - MONTH_LENGTH),
     );

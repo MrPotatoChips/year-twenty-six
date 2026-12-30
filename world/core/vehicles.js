@@ -1,5 +1,5 @@
 /* The models that drive past. The front of each one points toward +z.
-   wheels: [x, z, radius]. Lamps: [x, y, z]. body(color) builds everything that does not turn. */
+   ride: where you sit, up on the roof. solidParts: see solids.js. wheels: [x, z, radius]. Lamps: [x, y, z]. body(color) builds everything that does not turn. */
 const rider = (x, y, z, shirtColor) => [
   shape(new THREE.CapsuleGeometry(0.17, 0.26, 6, 12), shirtColor, [x, y + 0.26, z], [0, 0, 0], [1.25, 1, 0.9]),
   shape(sphere(0.16, 14, 10), '#a9714b', [x, y + 0.74, z]),
@@ -48,6 +48,8 @@ const lampPair = (x, y, z) => [
 
 const VEHICLES = {
   jeep: {
+    ride: { name: 'jeep', seat: [0, 2.75, 0.9], halfLength: 3 },
+    solidParts: JEEP_PARTS,
     colors: ['#d8363a', '#2f7fc8', '#3fa05a'],
     wheels: fourWheels(0.95, 1.9, -1.6, 0.44),
     headlights: lampPair(0.62, 1.28, 2.98),
@@ -66,6 +68,8 @@ const VEHICLES = {
       ]),
   },
   tricycle: {
+    ride: { name: 'tricycle', seat: [0.1, 2.3, 0.3], halfLength: 1.3 },
+    solidParts: [{ half: [1.05, 1.15], top: 2.3 }],
     colors: ['#2f8fd8', '#ef3f35', '#3fb56a'],
     wheels: [
       [-0.6, 1.15, 0.36],
@@ -108,6 +112,8 @@ const VEHICLES = {
       ]),
   },
   bus: {
+    ride: { name: 'bus', seat: [0, 3.2, 2.6], halfLength: 3.8 },
+    solidParts: [{ half: [1.1, 3.75], top: 3.2 }],
     colors: ['#e8b21f', '#2f7fc8', '#d8363a'],
     wheels: fourWheels(0.95, 2.4, -2.1, 0.5),
     headlights: lampPair(0.78, 0.95, 3.72),
@@ -133,6 +139,11 @@ const VEHICLES = {
       ]),
   },
   car: {
+    ride: { name: 'car', seat: [0, 1.76, 0.2], halfLength: 2.1 },
+    solidParts: [
+      { half: [0.92, 2.12], top: 1.08 },
+      { half: [0.72, 1.05], at: [0, -0.3], top: 1.76 },
+    ],
     colors: ['#f4f5f2', '#c9343a', '#3a6fae'],
     wheels: fourWheels(0.84, 1.28, -1.25, 0.36),
     headlights: lampPair(0.62, 0.78, 2.1),

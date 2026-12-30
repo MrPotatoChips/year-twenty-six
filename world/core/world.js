@@ -40,20 +40,34 @@ function createWorld(canvas) {
   scene.add(sky, weather.points);
   const finish = createFinish(renderer);
 
+  const solids = createSolids(),
+    crowds = createCrowds();
   const months = [],
     frames = [],
     frameUpdates = [];
   const traffic = createTraffic(scene, glowTexture);
   const buildScenery = createMonthBuilder({
     scene,
+    solids,
+    crowds,
     frames,
     frameUpdates,
     waterMaterial: createWaterMaterial(skyUniforms),
     glowTexture,
   });
+  const items = createItems({ scene, camera, solids, traffic }),
+    glider = createGlider();
+  scene.add(glider);
   function buildMonth(monthNumber) {
     if (monthNumber === 0) traffic.build(); // not earlier: the signs on the vehicles need the font to have loaded
-    months[monthNumber] = buildScenery(monthNumber);
+    const { fromZ, toZ } = groundNet(monthNumber),
+      SPARE = 26; // things just outside the view can still throw a shadow into it
+    months[monthNumber] = {
+      group: buildScenery(monthNumber),
+      box: new THREE.Box3(new THREE.Vector3(-190, -12, toZ - SPARE), new THREE.Vector3(190, 60, fromZ + SPARE)),
+      isLoaded: false,
+    };
+    items.place(monthNumber, months[monthNumber].group);
   }
 
   /* sky, fog, light and weather for where you are */
@@ -121,21 +135,46 @@ function createWorld(canvas) {
     resize();
   }
 
-  /* z: where you stand. wideView: 1 in the opening view from above, 0 when walking. seconds: since the last frame. */
-  function render(z, wideView, seconds) {
+  /* months you cannot see are not drawn, and the ones far away give their graphics memory back until you return */
+  const view = new THREE.Frustum(),
+    viewMatrix = new THREE.Matrix4();
+  function hideWhatIsOutOfView(z, wideView) {
+    camera.updateMatrixWorld();
+    view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const here = clamp(-z / MONTH_LENGTH, 0, 11.99);
+    months.forEach((month, i) => {
+      month.group.visible = i > here - 1.3 && i < here + 1.25 + wideView * 1.6 && view.intersectsBox(month.box);
+      if (month.group.visible) month.isLoaded = true;
+      else if (month.isLoaded && wideView === 0 && (i < here - 2.2 || i > here + 2.2)) {
+        month.isLoaded = false;
+        unload(month.group);
+      }
+    });
+    crowds.update(camera, wideView);
+  }
+  /* three.js sends everything to the graphics card again by itself when it is next drawn */
+  function unload(group) {
+    group.traverse((object) => {
+      object.geometry?.dispose();
+      if (object.isInstancedMesh) object.dispose();
+      if (object.material && object.material.map && object.material.map !== glowTexture) object.material.map.dispose();
+    });
+  }
+
+  /* x, z: where you stand. wideView: 1 in the opening view from above, 0 when walking. seconds: since the last frame. */
+  function render(z, wideView, seconds, x = roadX(z)) {
     worldClock.value += seconds;
     updateAtmosphere(z, wideView, seconds);
     sky.position.copy(camera.position);
     weather.uniforms.eye.value.copy(camera.position);
-    moveSunlight(roadX(z), z);
-    const here = clamp(-z / MONTH_LENGTH, 0, 11.99);
-    months.forEach((group, i) => (group.visible = i > here - 1.3 && i < here + 1.25 + wideView * 1.6));
+    moveSunlight(x, z);
+    hideWhatIsOutOfView(z, wideView);
     for (const { group, update } of frameUpdates) if (group.visible) update(worldClock.value);
-    traffic.drive(-z, wideView);
+    traffic.drive(-z, wideView, seconds);
     renderer.shadowMap.needsUpdate = ++frameNumber % 2 === 0; // nobody sees that the shadows move at half the speed
     finish.render(scene, camera);
     keepSmooth(seconds);
   }
 
-  return { renderer, scene, camera, frames, buildMonth, render };
+  return { renderer, scene, camera, frames, solids, traffic, items, glider, buildMonth, render };
 }

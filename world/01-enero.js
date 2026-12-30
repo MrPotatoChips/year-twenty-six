@@ -87,7 +87,7 @@
       month.addCopies(PROPS.pennant('#ffcf2e'), MATERIALS.grass, flagsOnLoops, false);
 
       month.addCopies(
-        drum(),
+        makeSolid(drum(), [{ radius: 0.42, top: 0.94 }]),
         MATERIALS.solid,
         placeAll(month, [
           [16, 5.2, 1],

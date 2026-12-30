@@ -75,7 +75,7 @@ function createSky(uniforms) {
           float star = smoothstep(.16, .0, length(fromStar)) * step(.9, luck);
           color += star * stars * (.55 + .45 * sin(time * 2. + luck * 900.)) * smoothstep(.02, .25, up);
 
-          float milkyWay = cloudNoise(vec2(around * 3. + view.y * 2., view.y * 5.));
+          float milkyWay = cloudNoise(vec2(view.x * 3. + view.y * 2., view.y * 5. + view.z));
           color += stars * vec3(.16, .17, .3) * smoothstep(.45, .75, milkyWay) * smoothstep(.1, .5, up);
 
           // a shooting star every five seconds
@@ -111,10 +111,10 @@ function createSky(uniforms) {
 
         color += sunColor * (pow(towardSun, 5.) * .07 + pow(towardSun, 32.) * .11 + pow(towardSun, 260.) * .35 + pow(towardSun, 2600.) * 1.2);
 
-        if (ridges > 0.) { // two rows of faraway mountains
+        if (ridges > 0.) { // two rows of faraway mountains; whole numbers of waves, so they join up behind you
           float around = atan(view.x, -view.z);
-          float farRidge = (.25 + (.5 + .24 * sin(around * 4.3 + 1.) + .13 * sin(around * 9.7 + 2.) + .07 * sin(around * 21. + .5) + .035 * sin(around * 47.))) * ridges * 1.25 * (.5 + .5 * smoothstep(.0, .5, abs(around)));
-          float nearRidge = (.2 + (.5 + .22 * sin(around * 6.1 + 4.) + .12 * sin(around * 14.3 + 1.) + .06 * sin(around * 31.) + .03 * sin(around * 66.))) * ridges * .75 * (.35 + .65 * smoothstep(.0, .35, abs(around)));
+          float farRidge = (.25 + (.5 + .24 * sin(around * 4. + 1.) + .13 * sin(around * 10. + 2.) + .07 * sin(around * 21. + .5) + .035 * sin(around * 47.))) * ridges * 1.25 * (.5 + .5 * smoothstep(.0, .5, abs(around)));
+          float nearRidge = (.2 + (.5 + .22 * sin(around * 6. + 4.) + .12 * sin(around * 14. + 1.) + .06 * sin(around * 31.) + .03 * sin(around * 66.))) * ridges * .75 * (.35 + .65 * smoothstep(.0, .35, abs(around)));
           color = mix(color, mix(horizon, skyMiddle * .85, .55) + sunColor * pow(towardSun, 12.) * .12, smoothstep(.002, -.002, view.y - farRidge));
           color = mix(color, mix(horizon, skyMiddle * .75, .28) + sunColor * pow(towardSun, 12.) * .08, smoothstep(.002, -.002, view.y - nearRidge));
         }

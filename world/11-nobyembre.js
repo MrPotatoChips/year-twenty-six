@@ -80,7 +80,14 @@
               scale: month.between(0.9, 1.15),
             });
           }
-      month.addCopies(tomb(), MATERIALS.solid, tombs);
+      month.addCopies(
+        makeSolid(tomb(), [
+          { half: [0.75, 1.25], top: 0.7 },
+          { half: [0.55, 0.14], at: [0, -1], top: 1.6 },
+        ]),
+        MATERIALS.solid,
+        tombs,
+      );
 
       tombs.forEach(({ x, y, z }, i) => {
         for (let n = 0; n < (i % 3) + 2; n++)

@@ -9,15 +9,13 @@
      addCopies(shape, material, spots, castShadow, tintVariation)   puts a copy of a shape on every spot
      glow(x, y, z, color, size)   a soft light; size 1 is a small bulb, 3 a big lantern
      loopEdges     spots along the edges of the looping side roads
+     addSolid({ x, y, z, turn, scale, parts })   something to bump into, for models placed without addCopies (see solids.js)
      onFrame(update)   calls update(time) on every frame while the month is in sight
    A spot is { x, y, z } and may have scale, stretchY, tiltX, turn and tiltZ. */
-function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTexture }) {
+function createMonthBuilder({ scene, solids, crowds, frames, frameUpdates, waterMaterial, glowTexture }) {
   const groundMaterial = createGroundMaterial();
-  function createGround(monthNumber, fromZ, toZ) {
-    const isDetailed = monthNumber === 7; // Banaue's steps need a finer mesh
-    const length = fromZ - toZ,
-      columns = isDetailed ? 190 : 88,
-      rows = Math.round(length / (isDetailed ? 1.1 : 2.2));
+  function createGround(monthNumber) {
+    const { isDetailed, fromZ, length, columns, rows } = groundNet(monthNumber);
     const geometry = new THREE.PlaneGeometry(1, 1, columns, rows),
       positions = geometry.attributes.position;
     const colors = new Float32Array(positions.count * 3),
@@ -26,7 +24,7 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
     for (let i = 0; i < positions.count; i++) {
       const across = positions.getX(i) * 2,
         z = fromZ - (0.5 + positions.getY(i)) * length;
-      const x = roadX(z) + Math.sign(across) * (Math.abs(across) * 34 + Math.abs(across) ** 3 * 116); // finer near the road
+      const x = roadX(z) + netToSide(across);
       positions.setXYZ(i, x, groundHeight(x, z), z);
 
       const blend = monthBlendAt(z),
@@ -70,7 +68,22 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
       sideColor = LOOP_ROAD_SIDE_COLORS[settings.road];
     for (const loop of LOOP_ROADS) {
       const pillars = [];
-      addLoopRoad(group, loopRoadPath(startZ, loop), 4.2, surfaceTexture, sideColor).forEach(({ center, toEdge }, i) => {
+      const centerLine = addLoopRoad(group, loopRoadPath(startZ, loop), 4.2, surfaceTexture, sideColor);
+      centerLine.forEach(({ center, toEdge }, i) => {
+        const next = centerLine[i + 1]?.center;
+        if (next) {
+          const length = Math.hypot(next.x - center.x, next.z - center.z);
+          month.addSolid({
+            x: (center.x + next.x) / 2,
+            y: 0,
+            z: (center.z + next.z) / 2,
+            turn: Math.atan2(next.x - center.x, next.z - center.z),
+            // it rises by slope from its middle to its far end
+            parts: [
+              { half: [2.1, length / 2 + 0.12], top: (center.y + next.y) / 2, slope: (next.y - center.y) / 2, thickness: 0.55 },
+            ],
+          });
+        }
         keepClear.push(center);
         const ground = groundHeight(center.x, center.z);
         if (i % 9 === 4 && center.y - ground > 1.8)
@@ -84,7 +97,11 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
               scale: month.between(0.8, 1.25),
             });
       });
-      month.addCopies(mergeShapes([shape(cylinder(0.32, 0.4, 1, 8), sideColor, [0, 0.5, 0])]), MATERIALS.solid, pillars);
+      month.addCopies(
+        makeSolid(mergeShapes([shape(cylinder(0.32, 0.4, 1, 8), sideColor, [0, 0.5, 0])]), [{ radius: 0.36, top: 1 }]),
+        MATERIALS.solid,
+        pillars,
+      );
     }
   }
 
@@ -122,6 +139,7 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
       sign.scale.setScalar(scale);
       sign.position.set(spot.x, Math.max(spot.y, -1.2), spot.z);
       sign.rotation.y = turn;
+      month.addSolid({ x: spot.x, y: sign.position.y, z: spot.z, turn, scale, parts: [{ radius: 0.08, top: 4.5 }] });
       group.add(sign);
     });
   }
@@ -147,6 +165,16 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
       MATERIALS.solid,
     );
     stand.castShadow = true;
+    month.addSolid({
+      x: spot.x,
+      y,
+      z,
+      turn: group.rotation.y,
+      parts: [
+        ...[-2.55, 2.55].map((x) => ({ radius: 0.12, at: [x, -0.2], bottom: -postHeight, top: 2.2 })),
+        { half: [2.5, 0.12], at: [0, -0.1], bottom: -1.9, top: 2.2 },
+      ],
+    });
     group.add(stand);
 
     const brightness = 1 - month.settings.stars * 0.16;
@@ -241,13 +269,10 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
       position = new THREE.Vector3(),
       rotation = new THREE.Quaternion(),
       angles = new THREE.Euler(),
-      size = new THREE.Vector3(),
-      tint = new THREE.Color();
+      size = new THREE.Vector3();
     const addCopies = (geometry, material, spots, castShadow = true, tintVariation = 0.14) => {
       if (!spots.length) return;
-      const near = [],
-        far = []; // the road never comes close to these, so a simpler shape will do
-      for (const spot of spots) {
+      const copies = spots.map((spot) => {
         const scale = spot.scale || 1;
         angles.set(spot.tiltX || 0, spot.turn ?? random() * 6.28, spot.tiltZ || 0);
         matrix.compose(
@@ -255,29 +280,11 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
           rotation.setFromEuler(angles),
           size.set(scale, scale * (spot.stretchY || 1), scale),
         );
-        const copy = { matrix: matrix.clone(), shade: 1 - tintVariation / 2 + random() * tintVariation };
-        (geometry.simpleShape && Math.abs(spot.x - roadX(spot.z)) > 24 ? far : near).push(copy);
-      }
-      const addAll = (shape, copies, hasShadow) => {
-        if (!copies.length) return;
-        const mesh = new THREE.InstancedMesh(shape, material, copies.length);
-        copies.forEach(({ matrix, shade }, i) => {
-          mesh.setMatrixAt(i, matrix);
-          mesh.setColorAt(i, tint.setRGB(shade, shade, shade));
-        });
-        mesh.castShadow = hasShadow;
-        mesh.receiveShadow = true;
-        group.add(mesh);
-      };
-      // big groups are split along the road, so the parts behind you need not be drawn
-      const isBig = geometry.attributes.position.count * spots.length > 40000,
-        PARTS = isBig ? 4 : 1;
-      for (let part = 0; part < PARTS; part++) {
-        const isInPart = ({ matrix }) =>
-          clamp(Math.floor(((startZ - matrix.elements[14]) / MONTH_LENGTH) * PARTS), 0, PARTS - 1) === part;
-        addAll(geometry, near.filter(isInPart), castShadow);
-        addAll(geometry.simpleShape, far.filter(isInPart), castShadow);
-      }
+        if (geometry.solidParts)
+          solids.add({ ...spot, scale, turn: angles.y, stretchY: spot.stretchY, parts: geometry.solidParts });
+        return { matrix: matrix.clone(), shade: 1 - tintVariation / 2 + random() * tintVariation };
+      });
+      crowds.add(group, geometry, material, copies, castShadow);
     };
 
     /* options: from, to (distance into the month), onlySide (1 or -1), curve (higher crowds the road),
@@ -314,12 +321,12 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
       scatter,
       loopEdges: [],
       glow: (x, y, z, color, size = 1) => glows.push({ x, y, z, color, size }),
+      addSolid: solids.add,
       onFrame: (update) => frameUpdates.push({ group, update }),
     };
 
-    const fromZ = monthNumber ? startZ : 60,
-      toZ = startZ - MONTH_LENGTH - (monthNumber === 11 ? 170 : 0);
-    group.add(createGround(monthNumber, fromZ, toZ));
+    const { toZ } = groundNet(monthNumber);
+    group.add(createGround(monthNumber));
     if (settings.flooded) group.add(createWater(startZ));
     group.add(createMainRoad(monthNumber, settings, startZ, toZ));
     addLoopRoads(month, keepClear);

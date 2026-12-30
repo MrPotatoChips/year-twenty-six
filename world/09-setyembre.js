@@ -81,7 +81,11 @@
       ]);
       addHomes(month, homes);
 
-      month.addCopies(haystack(), MATERIALS.solid, month.scatter(26, 9, 45, 0.8, 1.3, { spacing: 3 }));
+      month.addCopies(
+        makeSolid(haystack(), [{ radius: 1.35, hill: (r) => 2.7 * (1 - r) }]),
+        MATERIALS.solid,
+        month.scatter(26, 9, 45, 0.8, 1.3, { spacing: 3 }),
+      );
       month.addCopies(
         PROPS.carabao(),
         MATERIALS.solid,
@@ -107,7 +111,7 @@
               turn: Math.atan2(roadX(z - FENCE_LENGTH) - roadX(z), -FENCE_LENGTH),
             });
         }
-      month.addCopies(fence(), MATERIALS.solid, fences);
+      month.addCopies(makeSolid(fence(), [{ half: [0.08, 1.5], at: [0, 1.5], top: 1.1 }]), MATERIALS.solid, fences);
 
       const parols = [],
         poles = [];

@@ -75,7 +75,8 @@
         if (hills.some((other) => distanceBetween(other, hill) < (other.scale + scale) * 0.72)) continue;
         hills.push({ ...hill, y: hill.y - 0.7, scale, stretchY: month.between(0.85, 1.1) });
       }
-      month.addCopies(chocolateHill(), MATERIALS.solid, hills);
+      const heightOfHill = (r) => (0.92 * (1 - Math.cos(Math.PI * Math.min(1, (1 - r) * 1.15)))) / 2;
+      month.addCopies(makeSolid(chocolateHill(), [{ radius: 1, hill: heightOfHill }]), MATERIALS.solid, hills);
 
       const awayFromHills = (spots) =>
         spots.filter((spot) => !hills.some((hill) => distanceBetween(hill, spot) < hill.scale * 0.78));
