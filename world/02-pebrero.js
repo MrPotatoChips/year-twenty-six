@@ -4,7 +4,7 @@
     mergeShapes([
       ...[0, 1, 2, 3, 4].map((i) =>
         shape(
-          facetedBall(0.17, 0),
+          lumpyBall(0.19, i),
           i % 2 ? '#4a9a3c' : '#66b04c',
           [Math.cos(i * 1.26) * 0.16, 0.2, Math.sin(i * 1.26) * 0.16],
           [0, i, 0],
@@ -12,7 +12,7 @@
         ),
       ),
       ...[0, 1, 2].map((i) =>
-        shape(cone(0.075, 0.15, 5), '#ee2f40', [Math.cos(i * 2.1) * 0.28, 0.12, Math.sin(i * 2.1) * 0.28], [Math.PI, 0, 0]),
+        shape(sphere(0.075, 7, 5), '#ee2f40', [Math.cos(i * 2.1) * 0.28, 0.12, Math.sin(i * 2.1) * 0.28], [Math.PI, 0, 0]),
       ),
     ]);
 
@@ -59,7 +59,7 @@
 
     build(month) {
       const flowerColors = ['#f0528a', '#ffd84f', '#ffffff', '#ff7a3c', '#a05ad0'];
-      month.addCopies(PROPS.pine('#2f6b52'), MATERIALS.tree, month.scatter(150, 10.5, 75, 0.9, 2.2, { spacing: 3.4 }));
+      month.addCopies(PROPS.pine('#3a7548'), MATERIALS.tree, month.scatter(150, 10.5, 75, 0.9, 2.2, { spacing: 3.4 }));
       addFlowers(month, flowerColors, 360, 3.3, 22, 0.8, 1.5, { curve: 1.6 });
       plantLoopEdges(month, PROPS.flower('#f0528a'));
       addGrass(month, 700);

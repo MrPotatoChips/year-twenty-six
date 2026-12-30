@@ -13,6 +13,7 @@ function createWorld(canvas) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   let pixelRatio = Math.min(devicePixelRatio, 1.75);
   renderer.setPixelRatio(pixelRatio);
@@ -25,18 +26,19 @@ function createWorld(canvas) {
   const sunlight = new THREE.DirectionalLight('#fff', 2);
   sunlight.castShadow = true;
   sunlight.shadow.mapSize.set(2048, 2048);
-  Object.assign(sunlight.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 5, far: 170 });
+  Object.assign(sunlight.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 5, far: 170 });
   sunlight.shadow.bias = -0.0006;
   sunlight.shadow.normalBias = 0.06;
   scene.add(sunlight, sunlight.target);
   const ambientLight = new THREE.HemisphereLight('#fff', '#888', 1.5);
   scene.add(ambientLight);
 
-  const skyUniforms = createSkyUniforms(),
+  const skyUniforms = SKY_UNIFORMS,
     sky = createSky(skyUniforms),
     weather = createWeather(),
     glowTexture = createGlowTexture();
   scene.add(sky, weather.points);
+  const finish = createFinish(renderer);
 
   const months = [],
     frames = [],
@@ -69,10 +71,11 @@ function createWorld(canvas) {
     scene.fog.color.setRGB(...current('horizon'), sRGB);
 
     sunlight.color.setRGB(...current('lightColor'), sRGB);
-    sunlight.intensity = current('lightStrength');
+    sunlight.intensity = current('lightStrength') * 1.35;
     ambientLight.color.setRGB(...current('ambientColor'), sRGB);
     ambientLight.groundColor.setRGB(...current('groundColor')).lerp(mixedColor.setRGB(...current('ambientColor'), sRGB), 0.4);
-    ambientLight.intensity = current('ambientStrength');
+    ambientLight.intensity = current('ambientStrength') * 1.02;
+    finish.night = smoothstep(2.3, 1.3, current('lightStrength'));
 
     const wind = current('wind'),
       { drift, color, size, amount, blink, stretch } = weather.uniforms;
@@ -91,11 +94,12 @@ function createWorld(canvas) {
     x = Math.round(x / step) * step;
     z = Math.round((z - 18) / step) * step;
     sunlight.target.position.set(x, 0, z);
-    sunlight.position.set(x + 38, 62, z + 34);
+    sunlight.position.set(x + 54, 56, z - 6); // from the right, so everything has a lit and a shaded side
   }
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
+    finish.resize();
     camera.aspect = innerWidth / innerHeight;
     camera.fov = innerWidth < innerHeight ? 76 : 60;
     camera.updateProjectionMatrix();
@@ -105,12 +109,14 @@ function createWorld(canvas) {
   resize();
 
   /* a slow computer gets a softer picture instead of a jerky walk */
-  let slowFrames = 0;
+  let slowFrames = 0,
+    frameNumber = 0;
   function keepSmooth(seconds) {
     slowFrames = seconds > 0.03 ? slowFrames + 1 : Math.max(0, slowFrames - 0.5);
     if (slowFrames <= 60 || pixelRatio <= 0.8) return;
-    pixelRatio *= 0.8;
     slowFrames = 0;
+    if (finish.simplify()) return; // first drop the costly effects, then the sharpness
+    pixelRatio *= 0.8;
     renderer.setPixelRatio(pixelRatio);
     resize();
   }
@@ -126,7 +132,8 @@ function createWorld(canvas) {
     months.forEach((group, i) => (group.visible = i > here - 1.3 && i < here + 1.25 + wideView * 1.6));
     for (const { group, update } of frameUpdates) if (group.visible) update(worldClock.value);
     traffic.drive(-z, wideView);
-    renderer.render(scene, camera);
+    renderer.shadowMap.needsUpdate = ++frameNumber % 2 === 0; // nobody sees that the shadows move at half the speed
+    finish.render(scene, camera);
     keepSmooth(seconds);
   }
 

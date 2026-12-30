@@ -35,10 +35,11 @@ function roadTexture(surface, withLaneMarks) {
   const key = surface + !!withLaneMarks;
   if (roadTextureCache[key]) return roadTextureCache[key];
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
+  canvas.width = 512;
+  canvas.height = 1024;
   const ctx = canvas.getContext('2d'),
     random = seededRandom(surface.length * 7 + 3);
+  ctx.scale(2, 2); // painted as 256 by 512, at twice the sharpness
   const baseColor = {
     asphalt: '#565a66',
     stone: '#cfc4be',
@@ -66,7 +67,6 @@ function roadTexture(surface, withLaneMarks) {
   };
   if (surface === 'asphalt') {
     spots(500, ['#4d515c', '#62666f', '#474b56'], 1, 4);
-    spots(10, ['#6f7da6', '#7a86b0'], 16, 26);
   }
   if (surface === 'dirt') spots(420, ['#b8946a', '#d8b98f', '#a98660', '#dcc3a0'], 2, 7);
   if (surface === 'stone' || surface === 'cobble') {
@@ -80,6 +80,14 @@ function roadTexture(surface, withLaneMarks) {
         ctx.fillStyle = stoneColors[Math.floor(random() * 4)];
         ctx.beginPath();
         ctx.roundRect(x + (((y / stoneSize) % 2) * stoneSize) / 2 + 2, y + 2, stoneSize - 4, stoneSize - 4, stoneSize / 5);
+        ctx.fill();
+        // light on the upper edge and shade on the lower one round the stone off
+        const roundness = ctx.createLinearGradient(0, y, 0, y + stoneSize);
+        roundness.addColorStop(0, 'rgba(255,255,255,.28)');
+        roundness.addColorStop(0.3, 'rgba(255,255,255,0)');
+        roundness.addColorStop(0.7, 'rgba(40,30,30,0)');
+        roundness.addColorStop(1, 'rgba(40,30,30,.34)');
+        ctx.fillStyle = roundness;
         ctx.fill();
       }
     if (surface === 'stone') spots(120, ['#ffb7d0', '#ffd6e4', '#ff9dc0'], 3, 4);
@@ -98,6 +106,11 @@ function roadTexture(surface, withLaneMarks) {
         ctx.stroke();
       }
     }
+  for (let i = 0; i < 9000; i++) {
+    // fine grit
+    ctx.fillStyle = i % 2 ? 'rgba(255,255,255,.1)' : 'rgba(30,20,15,.13)';
+    ctx.fillRect(random() * 256, random() * 512, 0.5 + random() * 1.3, 0.5 + random() * 1.3);
+  }
   if (withLaneMarks) {
     ctx.fillStyle = 'rgba(255,255,255,.9)';
     ctx.fillRect(12, 0, 9, 512);
@@ -149,8 +162,7 @@ function createMainRoad(monthNumber, settings, startZ, endZ) {
   geometry.computeVertexNormals();
   const road = new THREE.Mesh(
     geometry,
-    new THREE.MeshLambertMaterial({
-      map: roadTexture(settings.road, settings.road === 'asphalt'),
+    createRoadMaterial(settings.road, {
       vertexColors: true,
       transparent: true,
       polygonOffset: true,

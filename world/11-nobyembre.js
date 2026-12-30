@@ -1,16 +1,24 @@
 /* Nobyembre: Undas. A cemetery full of candles and flowers. */
 {
-  const tomb = () =>
-    mergeShapes([
-      shape(box(1.3, 0.6, 2.3), '#eef0ee', [0, 0.3, 0]),
+  const tomb = () => {
+    const flowers = createSheet();
+    for (let i = 0; i < 9; i++)
+      addBlossom(
+        flowers,
+        [Math.cos(i * 2.4) * 0.12 * Math.sqrt(i + 1), 0.76, 0.1 + Math.sin(i * 2.4) * 0.15 * Math.sqrt(i + 1)],
+        [Math.cos(i * 2.4) * 0.4, 1, Math.sin(i * 2.4) * 0.4],
+        0.17,
+        ['#ffd23c', '#ffffff', '#f58ac0'][i % 3],
+      );
+    return mergeShapes([
+      shape(softBox(1.3, 0.6, 2.3, 0.06), '#eef0ee', [0, 0.3, 0]),
       shape(box(1.5, 0.12, 2.5), '#cfd4d4', [0, 0.64, 0]),
-      shape(box(1.1, 1, 0.25), '#f4f5f2', [0, 1.1, -1]),
+      shape(softBox(1.1, 1, 0.25, 0.07), '#f4f5f2', [0, 1.1, -1]),
       shape(box(0.13, 0.9, 0.13), '#e4e8e6', [0, 2, -1]),
       shape(box(0.55, 0.13, 0.13), '#e4e8e6', [0, 2.1, -1]),
-      ...[0, 1, 2, 3, 4, 5, 6].map((i) =>
-        shape(facetedBall(0.15, 0), ['#ffd23c', '#ffffff', '#f58ac0'][i % 3], [Math.cos(i) * 0.35, 0.8, 0.1 + Math.sin(i) * 0.4]),
-      ),
+      flowers.finish(),
     ]);
+  };
 
   const candle = () => shape(cylinder(0.05, 0.06, 0.3, 6), '#fff6e0', [0, 0.15, 0]);
 

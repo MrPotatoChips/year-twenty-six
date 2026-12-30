@@ -2,13 +2,13 @@
 {
   const chocolateHill = () => {
     const profile = [];
-    for (let i = 0; i <= 12; i++) {
-      const progress = i / 12;
+    for (let i = 0; i <= 20; i++) {
+      const progress = i / 20;
       profile.push(
         new THREE.Vector2(Math.max(0.01, 1 - progress), (0.92 * (1 - Math.cos(Math.PI * Math.min(1, progress * 1.15)))) / 2),
       );
     }
-    const hill = shape(new THREE.LatheGeometry(profile, 22), '#ffffff'),
+    const hill = shape(new THREE.LatheGeometry(profile, 40), '#ffffff'),
       positions = hill.attributes.position,
       colors = hill.attributes.color,
       grassColor = toColor('#7f9244'),
@@ -18,7 +18,7 @@
       color
         .copy(grassColor)
         .lerp(earthColor, smoothstep(0.06, 0.4, positions.getY(i)))
-        .multiplyScalar(0.9 + 0.2 * hashNoise(positions.getX(i) * 9, positions.getZ(i) * 9));
+        .multiplyScalar(0.78 + 0.44 * noise(positions.getX(i) * 7 + 20, positions.getZ(i) * 7 + 20));
       colors.setXYZ(i, color.r, color.g, color.b);
     }
     return hill;
@@ -96,7 +96,7 @@
           [86, 12, 1.15],
         ]),
       );
-      month.addCopies(PROPS.jeep('#d8363a'), MATERIALS.solid, placeAll(month, [[64, -8.5, 0.95, 0.5]]));
+      month.addCopies(PROPS.jeep('#d8363a'), MATERIALS.painted, placeAll(month, [[64, -8.5, 0.95, 0.5]]));
       addBirds(month, 7, 8, 22, 70);
     },
   };

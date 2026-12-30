@@ -29,7 +29,7 @@ function createTraffic(scene, glowTexture) {
       group = new THREE.Group();
     const body = new THREE.Mesh(
       cached(kind + colorIndex, () => model.body(model.colors[colorIndex])),
-      MATERIALS.solid,
+      MATERIALS.painted,
     );
     body.castShadow = body.receiveShadow = true;
     group.add(body);
@@ -37,7 +37,7 @@ function createTraffic(scene, glowTexture) {
     const wheels = model.wheels.map(([x, z, radius]) => {
       const mesh = new THREE.Mesh(
         cached('wheel' + radius, () => wheel(radius)),
-        MATERIALS.solid,
+        MATERIALS.painted,
       );
       mesh.position.set(x, radius, z);
       mesh.castShadow = true;
@@ -48,7 +48,7 @@ function createTraffic(scene, glowTexture) {
     const addLamps = (lamps, color, glowSize) => {
       for (const [x, y, z] of lamps) {
         const lamp = new THREE.Mesh(
-          cached('lamp' + color, () => shape(facetedBall(0.13), color)),
+          cached('lamp' + color, () => shape(sphere(0.13, 12, 8), color)),
           MATERIALS.glowing,
         );
         lamp.position.set(x, y, z);

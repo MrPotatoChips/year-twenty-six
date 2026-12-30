@@ -1,38 +1,60 @@
 /* Abril: Palawan. The sea and limestone islands on the left, the beach on the right. */
 {
+  /* a tower of rock: grooves run down its sides, dark where the rain flows, and it is worn thin at the waterline */
+  const limestoneTower = (seed, width, height, color) => {
+    const tower = facetedBall(1, 9),
+      { position } = tower.attributes;
+    const grooveAt = (x, z) => {
+      const angle = Math.atan2(z, x);
+      return (
+        noise(Math.cos(angle) * 5 + seed + 30, Math.sin(angle) * 5 + 30) * 0.65 +
+        noise(Math.cos(angle) * 11 + seed + 60, Math.sin(angle) * 11 + 60) * 0.35
+      );
+    };
+    for (let i = 0; i < position.count; i++) {
+      const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)],
+        ledges = noise(y * 7 + seed + 20, x * 1.5 + z + 20),
+        bulge = 0.6 + grooveAt(x, z) * 0.5 + ledges * 0.24 - 0.18 * smoothstep(-0.36, -0.46, y),
+        squared = 1 / Math.max(0.55, Math.hypot(x, z) ** 0.5); // steeper sides than a ball
+      position.setXYZ(i, x * bulge * squared, y * (0.9 + 0.2 * noise(x * 3 + 20, z * 3 + seed + 20)), z * bulge * squared);
+    }
+    const rock = shape(smoothNormals(tower), color),
+      colors = rock.attributes.color;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i),
+        z = position.getZ(i),
+        stain = 0.5 + 0.75 * grooveAt(x, z);
+      colors.setXYZ(i, colors.getX(i) * stain, colors.getY(i) * stain, colors.getZ(i) * stain * 0.97);
+    }
+    rock.scale(width, height, width);
+    return smoothNormals(rock);
+  };
+
   const limestoneIsland = (seed) => {
     const random = seededRandom(seed),
+      leaves = createSheet(),
       parts = [];
     for (let i = 0; i < 6; i++) {
       const height = 5 + random() * 9,
         x = (random() - 0.5) * 6,
         z = (random() - 0.5) * 6,
         width = 1.6 + random() * 1.5;
-      parts.push(
-        shape(
-          lumpyBall(1, i + seed, 2),
-          i % 2 ? '#8f988f' : '#a3aaa0',
-          [x, height * 0.34, z],
-          [0, random() * 6, 0],
-          [width, height * 0.7, width],
-        ),
-      );
-      for (let bush = 0; bush < 5; bush++)
-        parts.push(
-          shape(
-            lumpyBall(0.95, bush + i, 1),
-            ['#3f8a46', '#5fa84c', '#2f7440'][bush % 3],
-            [x + (random() - 0.5) * width * 1.3, height * (0.66 + random() * 0.36), z + (random() - 0.5) * width * 1.3],
-            [0, 0, 0],
-            [1, 0.6, 1],
-          ),
-        );
+      const tower = limestoneTower(seed + i, width * 1.1, height * 0.7, i % 2 ? '#a9ada2' : '#bdbfb2');
+      parts.push(tower.translate(x, height * 0.34, z));
+      for (let bush = 0; bush < 9; bush++) {
+        const angle = random() * 6.28,
+          up = 0.55 + random() * 0.5,
+          out = width * 0.95 * Math.sqrt(Math.max(0.02, 1.05 - up)) * 1.2,
+          center = [x + Math.cos(angle) * out, height * up, z + Math.sin(angle) * out];
+        parts.push(shape(lumpyBall(0.8, bush + i, 1), '#2f6a38', center, [0, 0, 0], [1.1, 0.7, 1.1]));
+        addLeaves(leaves, center, 0.95, 60, ['#3f8a46', '#5fa84c', '#2f7440'], 0.24, random);
+      }
     }
-    return mergeShapes(parts);
+    return mergeShapes([...parts, leaves.finish()]);
   };
 
   const bangka = (color, sailColor) => {
-    const hull = sphere(1, 12, 6);
+    const hull = sphere(1, 24, 14);
     hull.scale(0.5, 0.4, 3);
     const positions = hull.attributes.position;
     for (let i = 0; i < positions.count; i++)
@@ -125,7 +147,7 @@
           const z = month.startZ - 4 - (i * 4 + kind) * 6.3;
           return { x: roadX(z) - month.between(30, 88), y: -1.2, z, scale: month.between(0.9, 1.9) };
         });
-        month.addCopies(limestoneIsland(kind * 7 + 3), MATERIALS.solid, islands);
+        month.addCopies(limestoneIsland(kind * 7 + 3), MATERIALS.thin, islands);
       }
 
       const palms = [

@@ -2,54 +2,55 @@
 {
   const smilingMask = (faceColor, seed) => {
     const featherColors = ['#ff3f9a', '#ffd23c', '#3fa0ff', '#4fd07a', '#ff7a2c', '#b45ae0'],
-      parts = [shape(sphere(1, 16, 12), faceColor, [0, 0, 0], [0, 0, 0], [0.95, 1.2, 0.4])];
+      parts = [shape(sphere(1, 32, 24), faceColor, [0, 0, 0], [0, 0, 0], [0.95, 1.2, 0.4])];
     for (let i = 0; i < 15; i++) {
       const angle = (i / 14) * Math.PI;
       parts.push(
         shape(
-          facetedBall(0.3, 1),
+          sphere(0.3, 12, 10),
           featherColors[(i + seed) % 6],
           [Math.cos(angle) * 1.3, 0.25 + Math.sin(angle) * 1.55, -0.1],
           [0, 0, angle - Math.PI / 2],
           [0.6, 2.2, 0.3],
         ),
-        shape(facetedBall(0.11, 0), '#ffffff', [Math.cos(angle) * 1.68, 0.3 + Math.sin(angle) * 1.98, 0]),
+        shape(sphere(0.11, 10, 8), '#ffffff', [Math.cos(angle) * 1.68, 0.3 + Math.sin(angle) * 1.98, 0]),
       );
     }
     for (const side of [-1, 1])
       parts.push(
-        shape(new THREE.TorusGeometry(0.2, 0.055, 5, 10, Math.PI), '#2a1a3a', [side * 0.38, 0.16, 0.39]),
-        shape(facetedBall(0.17), '#ff6a8a', [side * 0.56, -0.22, 0.29], [0, 0, 0], [1, 0.8, 0.4]),
+        shape(new THREE.TorusGeometry(0.2, 0.055, 8, 20, Math.PI), '#2a1a3a', [side * 0.38, 0.16, 0.41]),
+        shape(sphere(0.17, 12, 8), '#ff6a8a', [side * 0.56, -0.22, 0.29], [0, 0, 0], [1, 0.8, 0.4]),
         shape(cone(0.12, 0.5, 4), featherColors[(seed + 2) % 6], [side * 0.46, 0.56, 0.32], [0, 0, -side * 1.25], [1, 1, 0.4]),
       );
     parts.push(
-      shape(new THREE.TorusGeometry(0.42, 0.1, 6, 14, Math.PI), '#d8203a', [0, -0.3, 0.36], [0.1, 0, Math.PI]),
+      shape(new THREE.TorusGeometry(0.42, 0.1, 10, 24, Math.PI), '#d8203a', [0, -0.3, 0.36], [0.1, 0, Math.PI]),
       shape(new THREE.CircleGeometry(0.36, 14, Math.PI, Math.PI), '#ffffff', [0, -0.3, 0.42]),
       shape(facetedBall(0.13), '#ffb01f', [0, 0.85, 0.3]),
     );
-    return mergeShapes(parts);
+    return paintLight(mergeShapes(parts));
   };
 
-  const sugarCane = () =>
-    mergeShapes(
-      [0, 1, 2, 3].flatMap((i) => {
-        const x = Math.cos(i * 1.6) * 0.22,
-          z = Math.sin(i * 1.6) * 0.22,
-          height = 2.1 + i * 0.22;
-        return [
-          shape(cylinder(0.05, 0.06, height, 5), i % 2 ? '#a8903c' : '#93a648', [x, height / 2, z]),
-          ...[0, 1, 2].map((leaf) => {
-            const angle = i + leaf * 2.1;
-            return shape(
-              cone(0.07, 1.5, 3),
-              leaf % 2 ? '#7cb84a' : '#97c858',
-              [x + Math.cos(angle) * 0.42, height + 0.3, z + Math.sin(angle) * 0.42],
-              [Math.sin(angle) * 0.95, 0, -Math.cos(angle) * 0.95],
-            );
-          }),
-        ];
-      }),
-    );
+  const sugarCane = () => {
+    const leaves = createSheet(),
+      stalks = [];
+    for (let i = 0; i < 4; i++) {
+      const x = Math.cos(i * 1.6) * 0.22,
+        z = Math.sin(i * 1.6) * 0.22,
+        height = 2.1 + i * 0.22;
+      stalks.push(shape(cylinder(0.045, 0.06, height, 6), i % 2 ? '#a8903c' : '#93a648', [x, height / 2, z]));
+      for (let leaf = 0; leaf < 5; leaf++)
+        addBlade(leaves, [x, height * (0.62 + leaf * 0.095), z], {
+          angle: i + leaf * 2.4,
+          lean: 0.75,
+          rise: 0.95,
+          droop: 0.85,
+          width: 0.1,
+          color: leaf % 2 ? '#7cb84a' : '#97c858',
+          steps: 4,
+        });
+    }
+    return mergeShapes([...stalks, leaves.finish()]);
+  };
 
   const FACE_COLORS = ['#fff3e2', '#ffd94f', '#ffc4d6'];
 

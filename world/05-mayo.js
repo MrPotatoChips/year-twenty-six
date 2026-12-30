@@ -1,22 +1,17 @@
 /* Mayo: Santacruzan at Pahiyas. Flower arches over the road, and houses hung with kiping. */
 {
   const kiping = () => {
-    const parts = [],
+    const sheet = createSheet(),
       colors = ['#f04a8c', '#ffd23c', '#4fc45a', '#ff7a2c', '#ff3f3f', '#b45ae0'];
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 88; i++) {
       const row = i % 4,
-        across = (Math.floor(i / 4) / 15) * 2 - 1;
-      parts.push(
-        shape(
-          facetedBall(0.24, 0),
-          colors[(i * 5 + row) % 6],
-          [across * 1.95, [1.85, 3.15, 3.5, 1.35][row] - Math.abs(Math.sin(across * 6)) * 0.22, 1.78 - (row === 3 ? 0.16 : 0)],
-          [0, 0, i],
-          [0.75, 1.3, 0.3],
-        ),
-      );
+        across = (Math.floor(i / 4) / 21) * 2 - 1,
+        height = [1.85, 3.15, 3.5, 1.35][row] - Math.abs(Math.sin(across * 6)) * 0.22;
+      addBlossom(sheet, [across * 1.95, height, 1.8 - (row === 3 ? 0.14 : 0)], [0, 0.25, 1], 0.17, colors[(i * 5 + row) % 6], {
+        petals: 5,
+      });
     }
-    return mergeShapes(parts);
+    return sheet.finish();
   };
 
   WORLD_MONTHS[4] = {
@@ -97,7 +92,7 @@
         houses.filter((_, i) => i % 2 === 0),
         'greenHouse',
       );
-      month.addCopies(kiping(), MATERIALS.solid, houses, true, 0);
+      month.addCopies(kiping(), MATERIALS.tree, houses, true, 0);
 
       addChurch(month, 74, -31, 1.2, 0.9);
       addCoconutPalms(month, 34, { near: 20 });

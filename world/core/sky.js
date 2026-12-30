@@ -1,10 +1,23 @@
 /* The sky, the sea and whatever is falling through the air. These run on the graphics card. */
+/* random numbers in a picture: looking them up is much quicker than working them out for every point on the screen */
+const noiseTexture = (() => {
+  const SIZE = 256,
+    random = seededRandom(26),
+    values = Uint8Array.from({ length: SIZE * SIZE }, () => random() * 256);
+  const texture = new THREE.DataTexture(values, SIZE, SIZE, THREE.RedFormat);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.unpackAlignment = 1;
+  texture.needsUpdate = true;
+  return texture;
+})();
 const SHADER_NOISE = `
+  uniform sampler2D noiseTexture;
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float smoothNoise(vec2 p) {
     vec2 cell = floor(p), f = fract(p);
     f = f * f * (3. - 2. * f);
-    return mix(mix(hash(cell), hash(cell + vec2(1, 0)), f.x), mix(hash(cell + vec2(0, 1)), hash(cell + vec2(1, 1)), f.x), f.y);
+    return textureLod(noiseTexture, (mod(cell, 256.) + f + .5) / 256., 0.).r;
   }
   float cloudNoise(vec2 p) { return smoothNoise(p) * .5 + smoothNoise(p * 2.1 + 3.) * .27 + smoothNoise(p * 4.3 + 7.) * .15 + smoothNoise(p * 9. + 1.) * .08; }`;
 
@@ -23,9 +36,13 @@ const createSkyUniforms = () => ({
   ridges: numberUniform(),
   yearEnd: numberUniform(),
   time: worldClock,
+  noiseTexture: { value: noiseTexture },
   fogNear: numberUniform(20),
   fogFar: numberUniform(150),
 });
+
+/* shared by the sky, the water and everything shiny */
+const SKY_UNIFORMS = createSkyUniforms();
 
 function createSky(uniforms) {
   const material = new THREE.ShaderMaterial({
@@ -83,13 +100,16 @@ function createSky(uniforms) {
         }
 
         if (clouds > 0.) {
-          vec2 overhead = view.xz / (view.y + .12);
-          float density = cloudNoise(overhead * .9 + time * .012);
-          float cloud = smoothstep(.5, .78, density) * smoothstep(.03, .22, view.y) * clouds;
-          color = mix(color, mix(horizon, vec3(1.), .55), cloud * .8);
+          vec2 overhead = view.xz / (view.y + .12) * .9 + time * .012;
+          vec2 lightward = normalize(sunDirection.xz) * .16;
+          float density = cloudNoise(overhead), detail = cloudNoise(overhead * 4.7 - time * .02);
+          float cloud = smoothstep(.47, .72, density + (detail - .5) * .16) * smoothstep(.03, .2, view.y) * clouds;
+          float lit = clamp(.55 + (density - cloudNoise(overhead + lightward)) * 3.2 - smoothstep(.6, .95, density) * .35, 0., 1.);
+          vec3 bright = mix(horizon, vec3(.97), .5), shaded = mix(skyMiddle, horizon, .45) * .86;
+          color = mix(color, mix(shaded, bright, lit) + sunColor * pow(towardSun, 8.) * .04, cloud * .9);
         }
 
-        color += sunColor * (pow(towardSun, 5.) * .16 + pow(towardSun, 32.) * .19 + pow(towardSun, 260.) * .45 + pow(towardSun, 2600.) * 1.2);
+        color += sunColor * (pow(towardSun, 5.) * .07 + pow(towardSun, 32.) * .11 + pow(towardSun, 260.) * .35 + pow(towardSun, 2600.) * 1.2);
 
         if (ridges > 0.) { // two rows of faraway mountains
           float around = atan(view.x, -view.z);
@@ -127,20 +147,30 @@ const createWaterMaterial = (uniforms) =>
       vec3 view = fromEye / distanceAway;
       float t = time * .6;
       vec2 p = worldPosition.xz;
-      float bigWaves = smoothNoise(p * .55 + vec2(t, t * .6)), smallWaves = smoothNoise(p * 1.5 - vec2(t * .7, t));
-      vec3 surface = normalize(vec3((bigWaves - .5) * .35 + (smallWaves - .5) * .2, 1., (smallWaves - .5) * .35 + (bigWaves - .5) * .2));
+      float calm = 1. / (1. + distanceAway * .035); // faraway waves are too small to see one by one
+      vec2 slope = vec2(0.);
+      float crest = 0., size = .42, strength = .3;
+      for (int i = 0; i < 4; i++) {
+        vec2 q = p * size + vec2(t, t * .6) * (i % 2 == 0 ? .8 : -1.);
+        float here = smoothNoise(q);
+        slope += (vec2(smoothNoise(q + vec2(.2, 0.)), smoothNoise(q + vec2(0., .2))) - here) * strength * 3.4;
+        crest += here * strength;
+        p = mat2(.8, .6, -.6, .8) * p;
+        size *= 2.1; strength *= .62;
+      }
+      vec3 surface = normalize(vec3(-slope.x * calm, 1., -slope.y * calm));
 
       vec3 reflected = reflect(view, surface);
       float up = abs(reflected.y);
       vec3 sky = mix(horizon, skyMiddle, smoothstep(0., .3, up));
       sky = mix(sky, skyTop, smoothstep(.2, .8, up));
-      float glancing = pow(1. - max(dot(-view, surface), 0.), 3.);
+      float glancing = pow(1. - max(dot(-view, surface), 0.), 4.);
       vec3 deep = mix(skyTop, vec3(.08, .62, .62), .55);
-      vec3 color = mix(deep, sky, clamp(.25 + glancing, 0., 1.));
+      vec3 color = mix(deep * (.7 + crest * .75), sky, clamp(.12 + glancing, 0., 1.));
 
       float towardSun = max(dot(reflected, normalize(sunDirection)), 0.);
       color += sunColor * (pow(towardSun, 40.) * .35 + pow(towardSun, 400.) * 1.1);
-      color += smoothstep(.83, .95, bigWaves * .5 + smallWaves * .55) * .25; // foam
+      color += smoothstep(.5, .62, crest) * .18 * calm; // foam
       color = mix(color, horizon, smoothstep(fogNear, fogFar, distanceAway));
       gl_FragColor = vec4(color, 1.);
     }`,

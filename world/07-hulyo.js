@@ -4,6 +4,13 @@
     mergeShapes([
       shape(box(width, height, depth), color, [0, height / 2, 0]),
       shape(box(width + 0.3, 0.3, depth + 0.3), '#6f7282', [0, height, 0]),
+      // a ledge under every row of windows, and pillars at the corners
+      ...Array.from({ length: Math.floor((height - 1) / 1.5) }, (_, i) =>
+        shape(box(width + 0.16, 0.1, depth + 0.16), darker(color, 0.75), [0, 1.1 + i * 1.5, 0]),
+      ),
+      ...[-1, 1].flatMap((x) =>
+        [-1, 1].map((z) => shape(box(0.4, height, 0.4), darker(color, 1.15), [(x * width) / 2, height / 2, (z * depth) / 2])),
+      ),
       shape(cylinder(0.7, 0.7, 1.2, 8), '#8f94a4', [width * 0.2, height + 0.8, 0]),
     ]);
 
@@ -104,7 +111,7 @@
         [122, -6.4, 1.05, 3.1],
         [38, 15, 1.05, 0.2],
       ]).filter((_, j) => j % 4 === i);
-      month.addCopies(PROPS.jeep(color), MATERIALS.solid, spots);
+      month.addCopies(PROPS.jeep(color), MATERIALS.painted, spots);
       month.addCopies(headlights(), MATERIALS.glowing, spots, false, 0);
       spots.forEach(({ x, y, z, turn }) => {
         for (const lamp of [-0.65, 0.65])

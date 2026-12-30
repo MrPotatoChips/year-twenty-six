@@ -12,6 +12,7 @@
      onFrame(update)   calls update(time) on every frame while the month is in sight
    A spot is { x, y, z } and may have scale, stretchY, tiltX, turn and tiltZ. */
 function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTexture }) {
+  const groundMaterial = createGroundMaterial();
   function createGround(monthNumber, fromZ, toZ) {
     const isDetailed = monthNumber === 7; // Banaue's steps need a finer mesh
     const length = fromZ - toZ,
@@ -49,7 +50,7 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-    const ground = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const ground = new THREE.Mesh(geometry, groundMaterial);
     ground.receiveShadow = true;
     ground.frustumCulled = false;
     return ground;
@@ -244,8 +245,9 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
       tint = new THREE.Color();
     const addCopies = (geometry, material, spots, castShadow = true, tintVariation = 0.14) => {
       if (!spots.length) return;
-      const copies = new THREE.InstancedMesh(geometry, material, spots.length);
-      spots.forEach((spot, i) => {
+      const near = [],
+        far = []; // the road never comes close to these, so a simpler shape will do
+      for (const spot of spots) {
         const scale = spot.scale || 1;
         angles.set(spot.tiltX || 0, spot.turn ?? random() * 6.28, spot.tiltZ || 0);
         matrix.compose(
@@ -253,12 +255,29 @@ function createMonthBuilder({ scene, frames, frameUpdates, waterMaterial, glowTe
           rotation.setFromEuler(angles),
           size.set(scale, scale * (spot.stretchY || 1), scale),
         );
-        copies.setMatrixAt(i, matrix);
-        const shade = 1 - tintVariation / 2 + random() * tintVariation;
-        copies.setColorAt(i, tint.setRGB(shade, shade, shade));
-      });
-      copies.castShadow = copies.receiveShadow = castShadow;
-      group.add(copies);
+        const copy = { matrix: matrix.clone(), shade: 1 - tintVariation / 2 + random() * tintVariation };
+        (geometry.simpleShape && Math.abs(spot.x - roadX(spot.z)) > 24 ? far : near).push(copy);
+      }
+      const addAll = (shape, copies, hasShadow) => {
+        if (!copies.length) return;
+        const mesh = new THREE.InstancedMesh(shape, material, copies.length);
+        copies.forEach(({ matrix, shade }, i) => {
+          mesh.setMatrixAt(i, matrix);
+          mesh.setColorAt(i, tint.setRGB(shade, shade, shade));
+        });
+        mesh.castShadow = hasShadow;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+      };
+      // big groups are split along the road, so the parts behind you need not be drawn
+      const isBig = geometry.attributes.position.count * spots.length > 40000,
+        PARTS = isBig ? 4 : 1;
+      for (let part = 0; part < PARTS; part++) {
+        const isInPart = ({ matrix }) =>
+          clamp(Math.floor(((startZ - matrix.elements[14]) / MONTH_LENGTH) * PARTS), 0, PARTS - 1) === part;
+        addAll(geometry, near.filter(isInPart), castShadow);
+        addAll(geometry.simpleShape, far.filter(isInPart), castShadow);
+      }
     };
 
     /* options: from, to (distance into the month), onlySide (1 or -1), curve (higher crowds the road),

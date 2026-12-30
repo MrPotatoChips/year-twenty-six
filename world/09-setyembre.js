@@ -7,8 +7,21 @@
       shape(box(0.07, 0.1, 3), '#b89a76', [0, 0.45, 1.5]),
     ]);
 
-  const haystack = () =>
-    mergeShapes([shape(cylinder(0.9, 1.15, 1.3, 12), '#d9b04e', [0, 0.6, 0]), shape(cone(1.3, 1.5, 12), '#e8c468', [0, 1.9, 0])]);
+  const haystack = () => {
+    const straw = createSheet();
+    addRoofRows(straw, [1.0, 1.0, 0.1], [0.12, 0.12, 2.75], {
+      rows: 8,
+      pieceWidth: 0.1,
+      colors: ['#d9b04e', '#e8c468', '#c79a3c'],
+      raggedness: 0.22,
+      lift: 0.14,
+    });
+    return mergeShapes([
+      straw.finish(),
+      shape(cylinder(0.9, 1.15, 1.3, 20), '#d9b04e', [0, 0.6, 0]),
+      shape(cone(1.3, 1.5, 20), '#e8c468', [0, 1.9, 0]),
+    ]);
+  };
 
   WORLD_MONTHS[8] = {
     name: 'Setyembre',
